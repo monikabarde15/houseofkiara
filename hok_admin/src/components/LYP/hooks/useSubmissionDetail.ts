@@ -15,32 +15,48 @@ export const useSubmissionDetail = (submissionId: string) => {
 
   const { submissions, refreshSubmissions } = useSubmissions();
 
-  const fetchSubmission = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await submissionService.getSubmissionById(submissionId);
-      setSubmission(data);
+  const fetchSubmission = useCallback(
+    async (options?: { silent?: boolean }) => {
+      const silent = Boolean(options?.silent);
+      if (!silent) {
+        setLoading(true);
+        setError(null);
+      }
+      try {
+        const data = await submissionService.getSubmissionById(submissionId);
+        setSubmission(data);
+        setError(null);
+      } catch (err) {
+        if (!silent) {
+          setError(
+            err instanceof Error ? err.message : "Failed to fetch submission",
+          );
+        }
+      } finally {
+        if (!silent) {
+          setLoading(false);
+        }
+      }
+    },
+    [submissionId],
+  );
 
-      // Get all IDs for navigation
-      const ids = submissions.map((s) => s.subid);
-      setAllIds(ids);
-      const index = ids.indexOf(submissionId);
-      setCurrentIndex(index >= 0 ? index + 1 : 1);
-      setTotalCount(ids.length || 1);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to fetch submission",
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [submissionId, submissions]);
+  useEffect(() => {
+    const ids = submissions.map((s) => s.subid);
+    setAllIds(ids);
+    const index = ids.indexOf(submissionId);
+    setCurrentIndex(index >= 0 ? index + 1 : 1);
+    setTotalCount(ids.length || 1);
+  }, [submissions, submissionId]);
 
   const refreshSubmission = useCallback(() => {
-    fetchSubmission();
+    fetchSubmission({ silent: true });
     refreshSubmissions();
   }, [fetchSubmission, refreshSubmissions]);
+
+  const patchSubmissionLocal = useCallback((patch: Partial<Submission>) => {
+    setSubmission((prev) => (prev ? { ...prev, ...patch } : prev));
+  }, []);
 
   useEffect(() => {
     fetchSubmission();
@@ -70,6 +86,7 @@ export const useSubmissionDetail = (submissionId: string) => {
     loading,
     error,
     refreshSubmission,
+    patchSubmissionLocal,
     goPrev,
     goNext,
     hasPrev,

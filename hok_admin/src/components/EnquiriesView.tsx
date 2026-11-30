@@ -632,8 +632,7 @@ export default function EnquiriesView({
   );
 
   const teamMembers = useMemo(() => {
-    const opts = getTeamNamesFor({ kind: "section", sectionId: "enquiries" });
-    return opts.length > 0 ? opts : [{ value: "Soumya", label: "Soumya" }];
+    return getTeamNamesFor({ kind: "section", sectionId: "enquiries" });
   }, [getTeamNamesFor]);
 
   const activeAdminSignature = useMemo(() => {

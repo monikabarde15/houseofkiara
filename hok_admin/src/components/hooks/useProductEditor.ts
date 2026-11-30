@@ -96,7 +96,7 @@ export function useProductEditor() {
 
   const loadProductSections = useCallback(async (productId: string) => {
     if (!productId) return;
-    setState((prev) => ({ ...prev, loading: true }));
+    setState((prev) => ({ ...prev, loading: true, payoutHistory: [] }));
     try {
       const [calendar, payout, activity] = await Promise.all([
         productSectionsApi

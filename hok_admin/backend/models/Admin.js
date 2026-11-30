@@ -13,6 +13,7 @@ const adminSchema = new mongoose.Schema(
     passwordHash: { type: String, required: true },
     passwordSalt: { type: String, required: true },
     sessionToken: String,
+    sessionTokens: { type: [String], default: [] },
     roleId: { type: String, default: "founder" },
     personId: String,
     status: { type: String, default: "Active" },

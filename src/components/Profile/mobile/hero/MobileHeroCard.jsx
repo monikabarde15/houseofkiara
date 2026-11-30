@@ -21,14 +21,17 @@ const MobileHeroCard = ({ counts }) => {
   };
 
   const handleSaveEditProfile = async (data) => {
+    const currentMobile = user?.phone || user?.mobile || '';
+    const locked = Boolean((user?.loginMethod === 'otp' || user?.phoneVerified) && currentMobile);
+    const finalPhone = locked ? currentMobile : data.mobile;
     try {
       const res = await updateProfile({
         firstName: data.firstName,
         lastName: data.lastName,
         name: `${data.firstName || ''} ${data.lastName || ''}`.trim(),
         email: data.email,
-        phone: data.mobile,
-        mobile: data.mobile,
+        phone: finalPhone,
+        mobile: finalPhone,
         city: data.city,
         location: data.city,
       });
@@ -50,6 +53,7 @@ const MobileHeroCard = ({ counts }) => {
   const fullName = user?.name || [firstName, lastName].filter(Boolean).join(' ') || 'Customer';
   const email = user?.email || 'customer@houseofkaira.com';
   const mobile = user?.phone || user?.mobile || '';
+  const isPhoneLocked = Boolean((user?.loginMethod === 'otp' || user?.phoneVerified) && mobile);
   const city = user?.location || user?.city || 'India';
   const memberSince = user?.joinedDate || '2025';
 
@@ -127,7 +131,8 @@ const MobileHeroCard = ({ counts }) => {
           lastName,
           email,
           mobile,
-          city
+          city,
+          isPhoneLocked
         }}
       />
 

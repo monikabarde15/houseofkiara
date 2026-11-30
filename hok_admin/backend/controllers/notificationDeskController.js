@@ -306,7 +306,7 @@ export const getDeskNotifications = async (req, res) => {
       const id = String(prod.productId || prod.id || prod._id || "");
       if (!id) return;
       const st = String(prod.status || "").toLowerCase();
-      if (st === "archived" || st === "deleted" || st === "draft") return;
+      if (st === "archived" || st === "deleted" || st === "draft" || st === "discarded") return;
       const hasLister = Boolean(
         prod.listerId ||
           prod.lister_id ||

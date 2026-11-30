@@ -59,6 +59,11 @@ export const RecordHeader: React.FC<RecordHeaderProps> = ({
       ),
     [getTeamNamesFor, localAssignedTo],
   );
+  const selectAssignedValue = teamAssignees.some(
+    (tm) => tm.value === localAssignedTo,
+  )
+    ? localAssignedTo
+    : "Unassigned";
 
   useEffect(() => {
     setLocalAssignedTo(submission.assignedTo || "Unassigned");
@@ -111,7 +116,7 @@ export const RecordHeader: React.FC<RecordHeaderProps> = ({
               Assigned to:
               <select
                 className="bg-transparent border-b border-dashed border-[#C7A55C] text-[#C7A55C] outline-none cursor-pointer"
-                value={localAssignedTo}
+                value={selectAssignedValue}
                 onChange={(e) => {
                   const newVal = e.target.value;
                   setLocalAssignedTo(newVal);

@@ -84,13 +84,13 @@ interface ProductsViewProps {
 
 const computeLocalNextSku = (list: Product[], afterSku?: string): string => {
   const existingSet = new Set<string>();
-  let maxNum = 0;
+  let maxNum = 10000;
 
   const inspect = (raw?: string) => {
     const rawSku = String(raw || "").trim();
     if (!rawSku) return;
     existingSet.add(rawSku.toUpperCase());
-    const match = rawSku.match(/^HOK-SKU-(\d+)$/i);
+    const match = rawSku.match(/^HOK-([1-9]\d*)$/i);
     if (match) {
       const parsed = Number.parseInt(match[1], 10);
       if (Number.isFinite(parsed) && parsed > maxNum) {
@@ -105,10 +105,10 @@ const computeLocalNextSku = (list: Product[], afterSku?: string): string => {
   inspect(afterSku);
 
   let nextNum = maxNum + 1;
-  let candidate = `HOK-SKU-${String(nextNum).padStart(4, "0")}`;
+  let candidate = `HOK-${nextNum}`;
   while (existingSet.has(candidate.toUpperCase())) {
     nextNum += 1;
-    candidate = `HOK-SKU-${String(nextNum).padStart(4, "0")}`;
+    candidate = `HOK-${nextNum}`;
   }
   return candidate;
 };
@@ -610,24 +610,44 @@ export default function ProductsView({
       }
     }
 
-    const validation = validateProductForm(formData, dbDesigners, products);
-    if (!validation.valid) {
-      setValidationErrors(validation.errors);
-      setValidationIssues(validation.issues);
-      const firstIssue = validation.issues[0];
-      const extraCount = validation.issues.length - 1;
-      const extraSuffix =
-        extraCount > 0
-          ? ` (+${extraCount} more issue${extraCount > 1 ? "s" : ""})`
-          : "";
-      toast.error(`${firstIssue.message}${extraSuffix}`);
-      if (
-        validation.firstErrorTab &&
-        !validation.errorTabs.includes(state.activeTab)
-      ) {
-        setActiveTab(validation.firstErrorTab);
+    const normalizedNextStatus = String(nextStatus).trim();
+    const isSideStateSave =
+      normalizedNextStatus === "Discarded" || normalizedNextStatus === "Archived";
+
+    if (isSideStateSave) {
+      const trimmedTitle = String(
+        formData.name || state.editingProduct?.name || "",
+      ).trim();
+      if (trimmedTitle.length < 3) {
+        const msg = "Product Title is required (at least 3 characters).";
+        setValidationErrors({ name: msg });
+        setValidationIssues([{ field: "name", tab: "Core", message: msg }]);
+        toast.error(msg);
+        if (state.activeTab !== "Core") {
+          setActiveTab("Core");
+        }
+        return false;
       }
-      return false;
+    } else {
+      const validation = validateProductForm(formData, dbDesigners, products);
+      if (!validation.valid) {
+        setValidationErrors(validation.errors);
+        setValidationIssues(validation.issues);
+        const firstIssue = validation.issues[0];
+        const extraCount = validation.issues.length - 1;
+        const extraSuffix =
+          extraCount > 0
+            ? ` (+${extraCount} more issue${extraCount > 1 ? "s" : ""})`
+            : "";
+        toast.error(`${firstIssue.message}${extraSuffix}`);
+        if (
+          validation.firstErrorTab &&
+          !validation.errorTabs.includes(state.activeTab)
+        ) {
+          setActiveTab(validation.firstErrorTab);
+        }
+        return false;
+      }
     }
 
     clearValidationState();
@@ -1506,7 +1526,9 @@ export default function ProductsView({
       const savedProduct = result as Product;
       console.log("✅ Duplicate created:", savedProduct);
 
-      toast.success("📋 Product duplicated as draft!");
+      toast.success(
+        `📋 Product duplicated as draft${savedProduct?.sku ? ` (${savedProduct.sku})` : ""}!`,
+      );
       setIsSaving(false);
       setIsFinalSaving(false);
     } catch (error) {
@@ -1579,6 +1601,70 @@ export default function ProductsView({
           ? "❌ Failed to restore product!"
           : "❌ Failed to archive product!",
       );
+    } finally {
+      setIsSaving(false);
+      setIsFinalSaving(false);
+    }
+  };
+
+  const handleDiscardProduct = async () => {
+    const productId = String(
+      state.editingProduct?.productId ||
+        (state.editingProduct as any)?._id ||
+        state.editingProduct?.id ||
+        formData.productId ||
+        "",
+    ).trim();
+
+    if (state.isAdding || !productId) {
+      handleCancelEditing();
+      return;
+    }
+
+    const isAlreadyDiscarded =
+      String(formData.status || state.editingProduct?.status || "")
+        .trim()
+        .toLowerCase() === "discarded";
+    if (isAlreadyDiscarded) {
+      toast("Product is already Discarded.");
+      return;
+    }
+
+    if (
+      !window.confirm(
+        "Are you sure you want to mark this product as Discarded?",
+      )
+    ) {
+      return;
+    }
+    if (isSaving || isFinalSaving) return;
+
+    setIsSaving(true);
+    setIsFinalSaving(true);
+
+    try {
+      const saved = await productApi.updateProduct({
+        productId,
+        status: "Discarded",
+      } as Product);
+
+      patchEditingProduct({
+        status: saved?.status || "Discarded",
+        ...(Array.isArray(saved?.activityLog)
+          ? { activityLog: saved.activityLog }
+          : {}),
+      });
+      updateFormField("status", saved?.status || "Discarded");
+      onProductPatched?.({
+        ...(state.editingProduct || {}),
+        ...formData,
+        ...(saved || {}),
+        status: saved?.status || "Discarded",
+      } as Product);
+      toast.success("Product discarded! Status updated to Discarded.");
+    } catch (error: any) {
+      console.error("❌ Discard error:", error);
+      toast.error(error?.message || "❌ Failed to discard product!");
     } finally {
       setIsSaving(false);
       setIsFinalSaving(false);
@@ -1770,6 +1856,7 @@ export default function ProductsView({
                   showAddButton={false}
                   onDuplicate={handleDuplicate}
                   onArchive={handleArchive}
+                  onDiscard={handleDiscardProduct}
                 />
               );
             })()}
@@ -1849,7 +1936,11 @@ export default function ProductsView({
                     }
                   }}
                   onSave={handleSave}
-                  onDiscard={handleCancelEditing}
+                  onDiscard={
+                    state.editingProduct
+                      ? handleDiscardProduct
+                      : handleCancelEditing
+                  }
                   errors={validationErrors}
                   productId={state.editingProduct?.productId}
                   isSaving={isSaving || isFinalSaving}
@@ -2039,6 +2130,9 @@ export default function ProductsView({
       p.status === "Paused" ||
       p.status === "Inactive",
   ).length;
+  const discardedCount = filteredProducts.filter(
+    (p) => p.status === "Discarded",
+  ).length;
 
   // Dynamic portfolio revenue calculation using real DB orders prop
   const totalRevenue = orders.reduce(
@@ -2103,6 +2197,7 @@ export default function ProductsView({
               </div>
               <div className="text-[12px] text-[#8A8177]">
                 {draftCount} draft · {pausedCount} paused
+                {discardedCount > 0 ? ` · ${discardedCount} discarded` : ""}
               </div>
             </div>
             <div className="bg-white border border-[#EBE5DF] rounded-lg p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">

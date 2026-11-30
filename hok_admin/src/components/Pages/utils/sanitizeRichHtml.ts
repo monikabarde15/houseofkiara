@@ -55,6 +55,8 @@ const ALLOWED_TAGS = new Set([
   'abbr',
   'cite',
   'address',
+  'details',
+  'summary',
 ]);
 
 const CONVERT_TO_DIV_TAGS = new Set(['main', 'nav', 'footer']);
@@ -74,6 +76,7 @@ const SVG_TAGS = new Set([
 ]);
 
 const SVG_ATTRS = new Set([
+  'class',
   'viewbox',
   'width',
   'height',
@@ -100,6 +103,17 @@ const SVG_ATTRS = new Set([
   'rx',
   'ry',
 ]);
+
+const SAFE_HOK_CLASS_TOKEN_RE = /^hok-fx-[a-z0-9-]+$/i;
+
+const sanitizeHokClassAttr = (rawClass: string | null | undefined): string => {
+  if (!rawClass) return '';
+  const kept = String(rawClass)
+    .split(/\s+/)
+    .map((t) => t.trim())
+    .filter((t) => SAFE_HOK_CLASS_TOKEN_RE.test(t));
+  return Array.from(new Set(kept)).join(' ');
+};
 
 const VOID_TAGS = new Set(['br', 'hr', 'img', 'col']);
 const STRIP_COMPLETELY = new Set([
@@ -231,6 +245,11 @@ const SAFE_CSS_PROPS = new Set([
   'overflow-x',
   'overflow-y',
   'position',
+  'top',
+  'transform-origin',
+  'cursor',
+  'transition',
+  'will-change',
 ]);
 
 const SAFE_DISPLAY_VALUES = new Set([
@@ -461,6 +480,11 @@ const serializeSvgNode = (el: HTMLElement, tag: string): string => {
   Array.from(el.attributes || []).forEach((attr) => {
     const nameLower = String(attr.name || '').toLowerCase();
     if (!SVG_ATTRS.has(nameLower)) return;
+    if (nameLower === 'class') {
+      const safeCls = sanitizeHokClassAttr(attr.value);
+      if (safeCls) attrs.push(`class="${escapeAttr(safeCls)}"`);
+      return;
+    }
     const val = String(attr.value || '').trim();
     if (!isSafeSvgAttrValue(val)) return;
     const emittedName = nameLower === 'viewbox' ? 'viewBox' : nameLower;
@@ -557,6 +581,10 @@ const serializeSafeNode = (node: Node): string => {
   }
 
   const attrs: string[] = [];
+  const safeClass = sanitizeHokClassAttr(el.getAttribute('class'));
+  if (safeClass) {
+    attrs.push(`class="${escapeAttr(safeClass)}"`);
+  }
 
   if (tag === 'a') {
     const href = el.getAttribute('href');
@@ -585,6 +613,8 @@ const serializeSafeNode = (node: Node): string => {
     const rowspan = el.getAttribute('rowspan');
     if (colspan && /^\d+$/.test(colspan)) attrs.push(`colspan="${colspan}"`);
     if (rowspan && /^\d+$/.test(rowspan)) attrs.push(`rowspan="${rowspan}"`);
+  } else if (tag === 'details') {
+    if (el.hasAttribute('open')) attrs.push('open');
   }
 
   const finalStyle = serializeStyleMap(mergedStyleMap);
@@ -623,6 +653,239 @@ export function sanitizeRichHtmlAdmin(
   }
 }
 
+const ORBIT_SVG_NODE_SPECS_ADMIN = [
+  { key: 'rent', href: '/main-page?section=rent', cx: 200, cy: 52, matchText: /\bRENT\b/i },
+  { key: 'preloved', href: '/main-page?section=preloved', cx: 72, cy: 274, matchText: /\bPRE\b|\bLOVED\b/i },
+  { key: 'list', href: '/list-your-piece', cx: 328, cy: 274, matchText: /\bLIST\b|\bSELL\b/i },
+];
+
+const addClassAttrAdminDom = (el: Element | null | undefined, ...tokens: string[]) => {
+  if (!el || !el.setAttribute) return;
+  const merged = sanitizeHokClassAttr(`${el.getAttribute('class') || ''} ${tokens.join(' ')}`);
+  if (merged) el.setAttribute('class', merged);
+};
+
+const upgradeOrbitSvgAdmin = (doc: Document, svgEl: Element) => {
+  const existingCls = sanitizeHokClassAttr(svgEl.getAttribute('class'));
+  if (existingCls.includes('hok-fx-orbit-svg') && svgEl.querySelector('.hok-fx-orbit-ring')) {
+    return;
+  }
+
+  const textAll = String(svgEl.textContent || '');
+  const viewBox = String(svgEl.getAttribute('viewBox') || svgEl.getAttribute('viewbox') || '');
+  if (!viewBox.includes('400') || !/of\s+kaira/i.test(textAll) || !/\brent\b/i.test(textAll)) {
+    return;
+  }
+
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const allCircles = Array.from(svgEl.querySelectorAll('circle'));
+  const allTexts = Array.from(svgEl.querySelectorAll('text'));
+  const usedCircles = new Set<Element>();
+  const usedTexts = new Set<Element>();
+
+  const findNearestCircle = (tx: number, ty: number, maxDist = 14) =>
+    allCircles.find((c) => {
+      if (usedCircles.has(c)) return false;
+      const cx = parseFloat(c.getAttribute('cx') || 'NaN');
+      const cy = parseFloat(c.getAttribute('cy') || 'NaN');
+      const r = parseFloat(c.getAttribute('r') || '0');
+      return r >= 28 && r <= 60 && Math.hypot(cx - tx, cy - ty) <= maxDist;
+    });
+
+  const nodeBuckets = ORBIT_SVG_NODE_SPECS_ADMIN.map((spec) => {
+    const circle = findNearestCircle(spec.cx, spec.cy);
+    if (circle) usedCircles.add(circle);
+    const texts = allTexts.filter((t) => {
+      if (usedTexts.has(t)) return false;
+      const x = parseFloat(t.getAttribute('x') || 'NaN');
+      const y = parseFloat(t.getAttribute('y') || 'NaN');
+      if (Number.isFinite(x) && Number.isFinite(y) && Math.hypot(x - spec.cx, y - spec.cy) <= 36) {
+        return true;
+      }
+      return spec.matchText.test(String(t.textContent || ''));
+    });
+    texts.forEach((t) => usedTexts.add(t));
+    return { spec, circle, texts };
+  });
+
+  if (nodeBuckets.some((b) => !b.circle)) return;
+
+  const centerCircles: Element[] = [];
+  const centerTexts: Element[] = [];
+  let outerRingCircle: Element | null = null;
+  let trackRingCircle: Element | null = null;
+
+  allCircles.forEach((c) => {
+    if (usedCircles.has(c)) return;
+    const r = parseFloat(c.getAttribute('r') || '0');
+    if (r >= 170) outerRingCircle = c;
+    else if (r >= 130 && r < 170) trackRingCircle = c;
+    else centerCircles.push(c);
+  });
+
+  allTexts.forEach((t) => {
+    if (!usedTexts.has(t)) centerTexts.push(t);
+  });
+
+  while (svgEl.firstChild) svgEl.removeChild(svgEl.firstChild);
+  svgEl.setAttribute('class', sanitizeHokClassAttr(`${existingCls} hok-fx-orbit-svg`));
+
+  if (outerRingCircle) {
+    (outerRingCircle as Element).setAttribute('class', 'hok-fx-orbit-outer');
+    svgEl.appendChild(outerRingCircle);
+  }
+  if (trackRingCircle) {
+    (trackRingCircle as Element).setAttribute('class', 'hok-fx-orbit-track');
+    svgEl.appendChild(trackRingCircle);
+  }
+
+  const centerGroup = doc.createElementNS(SVG_NS, 'g');
+  centerGroup.setAttribute('class', 'hok-fx-orbit-center');
+  centerCircles.forEach((c) => centerGroup.appendChild(c));
+  centerTexts.forEach((t) => centerGroup.appendChild(t));
+  svgEl.appendChild(centerGroup);
+
+  const ringGroup = doc.createElementNS(SVG_NS, 'g');
+  ringGroup.setAttribute('class', 'hok-fx-orbit-ring');
+  ringGroup.setAttribute('style', 'transform-origin: 200px 200px;');
+
+  nodeBuckets.forEach(({ spec, circle, texts }) => {
+    const linkEl = doc.createElementNS(SVG_NS, 'a');
+    linkEl.setAttribute('href', spec.href);
+    linkEl.setAttribute('class', 'hok-fx-orbit-link');
+
+    const innerGroup = doc.createElementNS(SVG_NS, 'g');
+    innerGroup.setAttribute('class', 'hok-fx-orbit-inner');
+    innerGroup.setAttribute('style', `transform-origin: ${spec.cx}px ${spec.cy}px;`);
+
+    const nodeGroup = doc.createElementNS(SVG_NS, 'g');
+    nodeGroup.setAttribute('class', `hok-fx-orbit-node hok-fx-orbit-node-${spec.key}`);
+    if (circle) nodeGroup.appendChild(circle);
+    texts.forEach((t) => nodeGroup.appendChild(t));
+
+    innerGroup.appendChild(nodeGroup);
+    linkEl.appendChild(innerGroup);
+    ringGroup.appendChild(linkEl);
+  });
+
+  svgEl.appendChild(ringGroup);
+};
+
+export function enhanceDynamicRichHtml(rawHtml: string): string {
+  const input = String(rawHtml || '');
+  if (!input.trim() || typeof DOMParser === 'undefined') return input;
+
+  try {
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(input, 'text/html');
+    if (!doc?.body) return input;
+
+    Array.from(doc.body.querySelectorAll('svg')).forEach((svgEl) => {
+      const vb = String(svgEl.getAttribute('viewBox') || svgEl.getAttribute('viewbox') || '');
+      const txt = String(svgEl.textContent || '');
+      if (vb.includes('400') && /of\s+kaira/i.test(txt) && /\brent\b/i.test(txt)) {
+        upgradeOrbitSvgAdmin(doc, svgEl);
+      } else {
+        const w = parseFloat(svgEl.getAttribute('width') || '0');
+        if (w > 0 && w <= 56) addClassAttrAdminDom(svgEl, 'hok-fx-philosophy-icon');
+      }
+    });
+
+    Array.from(doc.body.querySelectorAll('div')).forEach((divEl) => {
+      const styleStr = String(divEl.getAttribute('style') || '').toLowerCase();
+      if (!styleStr) return;
+
+      if (styleStr.includes('border-radius: 50%') || styleStr.includes('border-radius:50%')) {
+        const wMatch = styleStr.match(/\bwidth\s*:\s*(\d+)px/);
+        const widthPx = wMatch ? Number(wMatch[1]) : 0;
+        if (widthPx >= 185 && widthPx <= 230) {
+          addClassAttrAdminDom(divEl, 'hok-fx-monogram-ring');
+          const colParent = divEl.parentElement;
+          if (colParent) {
+            addClassAttrAdminDom(colParent, 'hok-fx-sticky-col');
+            if (colParent.parentElement) addClassAttrAdminDom(colParent.parentElement, 'hok-fx-founder-grid');
+          }
+        } else if (widthPx >= 150 && widthPx < 185) {
+          addClassAttrAdminDom(divEl, 'hok-fx-monogram-inner');
+          const letter = divEl.querySelector('span');
+          if (letter && String(letter.textContent || '').trim().length <= 2) {
+            addClassAttrAdminDom(letter, 'hok-fx-monogram-letter');
+          }
+        }
+      }
+
+      if (
+        styleStr.includes('min-height:') &&
+        (styleStr.includes('#241d17') || styleStr.includes('#211b15') || styleStr.includes('linear-gradient'))
+      ) {
+        addClassAttrAdminDom(divEl, 'hok-fx-hero');
+      }
+
+      if (
+        styleStr.includes('letter-spacing: 0.28em') &&
+        styleStr.includes('border:') &&
+        String(divEl.textContent || '').trim().length <= 40
+      ) {
+        addClassAttrAdminDom(divEl, 'hok-fx-hero-badge');
+      }
+
+      const parentStyle = String(divEl.parentElement?.getAttribute('style') || '').toLowerCase();
+      if (parentStyle.includes('grid')) {
+        if (
+          styleStr.includes('border-top:') ||
+          styleStr.includes('box-shadow:') ||
+          (styleStr.includes('border:') && styleStr.includes('padding:'))
+        ) {
+          addClassAttrAdminDom(divEl, 'hok-fx-card');
+        } else if (styleStr.includes('background-color: #1a1612') && styleStr.includes('padding:')) {
+          addClassAttrAdminDom(divEl, 'hok-fx-dark-card');
+        }
+      }
+    });
+
+    Array.from(doc.body.querySelectorAll('span')).forEach((spanEl) => {
+      const styleStr = String(spanEl.getAttribute('style') || '').toLowerCase();
+      if (
+        styleStr.includes('border-radius: 50%') &&
+        (styleStr.includes('width: 9px') || styleStr.includes('width: 8px') || styleStr.includes('width: 10px'))
+      ) {
+        addClassAttrAdminDom(spanEl, 'hok-fx-dot-pulse');
+      }
+    });
+
+    Array.from(doc.body.querySelectorAll('a[href]')).forEach((aEl) => {
+      const styleStr = String(aEl.getAttribute('style') || '').toLowerCase();
+      const href = String(aEl.getAttribute('href') || '');
+      const txt = String(aEl.textContent || '').trim();
+
+      if (href.startsWith('#') && (/scroll/i.test(txt) || txt.includes('↓'))) {
+        addClassAttrAdminDom(aEl, 'hok-fx-scroll-cue');
+        return;
+      }
+      if (
+        styleStr.includes('border-radius: 20px') ||
+        styleStr.includes('border-radius:20px') ||
+        styleStr.includes('border-radius: 999')
+      ) {
+        addClassAttrAdminDom(aEl, 'hok-fx-pill');
+        return;
+      }
+      if (styleStr.includes('inline-block') && /padding\s*:\s*(?:1\d|2\d)px/.test(styleStr)) {
+        const isOutline = styleStr.includes('background-color: transparent');
+        addClassAttrAdminDom(aEl, 'hok-fx-btn', isOutline ? 'hok-fx-btn-outline' : 'hok-fx-btn-solid');
+        return;
+      }
+      if (/→$/.test(txt)) {
+        addClassAttrAdminDom(aEl, 'hok-fx-arrow-link');
+      }
+    });
+
+    return doc.body.innerHTML;
+  } catch {
+    return input;
+  }
+}
+
 // ---------- Computed Web Page Importer Helpers ----------
 
 const rgbToHex = (raw: string): string => {
@@ -656,10 +919,10 @@ const normalizeGridTracks = (tracksStr: string): string => {
   if (pxNums.every((n): n is number => n !== null)) {
     const minVal = Math.min(...pxNums);
     const maxVal = Math.max(...pxNums);
-    if (maxVal - minVal <= 16) {
+    if (maxVal - minVal <= 40) {
       const avg = pxNums.reduce((sum, n) => sum + n, 0) / pxNums.length;
-      const minTrack = Math.min(Math.max(Math.round(avg), 160), 240);
-      return `repeat(auto-fit, minmax(${minTrack}px, 1fr))`;
+      const minTrack = Math.min(Math.max(Math.round(avg * 0.65), 210), 260);
+      return `repeat(auto-fit, minmax(min(${minTrack}px, 100%), 1fr))`;
     }
   }
   const largeCols = pxNums.filter((n): n is number => n !== null && n > 220);
@@ -669,7 +932,8 @@ const normalizeGridTracks = (tracksStr: string): string => {
     .map((t, i) => {
       const n = pxNums[i];
       if (n === null) return t;
-      if (n <= 220) return `minmax(140px, ${Math.round(n)}px)`;
+      if (n <= 80) return `${Math.round(n)}px`;
+      if (n <= 220) return `minmax(${Math.min(140, Math.round(n))}px, ${Math.round(n)}px)`;
       const ratio = Number((n / minLarge).toFixed(2));
       return ratio === 1 ? 'minmax(0, 1fr)' : `minmax(0, ${ratio}fr)`;
     })
@@ -698,12 +962,14 @@ const shouldSkipImportEl = (el: Element, cs: CSSStyleDeclaration): boolean => {
   if (cs.position === 'fixed') return true;
   const cls = typeof el.className === 'string' ? el.className : '';
   if (
-    /\b(?:pf-print|dp-print|pf-toast|sh-toast|skip|wa-float|pf-wa|hok-print|crumbs|pf-search|dp-search|pf-pop|secbar|hok-dyn-empty)\b/i.test(cls) ||
-    /print-doc|secbar|chapnav|search-box/i.test(cls)
+    /\b(?:pf-print|dp-print|pf-toast|sh-toast|rf-toast|skip|wa-float|whatsapp-float|pf-wa|hok-print|crumbs|pf-search|dp-search|pf-pop|secbar|sg-bar|sg-skip|terms-section-bar|privacy-section-bar|cookie-section-bar|hok-dyn-empty|mode-bar-wrapper|mode-bar|rf-review|print-doc)\b/i.test(
+      cls,
+    ) ||
+    /print-doc|secbar|chapnav|search-box|sg-search|hok-hiw-cn|floating-wa|whatsapp-float|wa-fab/i.test(cls)
   ) {
     return true;
   }
-  if (/breadcrumb/i.test(el.getAttribute('aria-label') || '')) return true;
+  if (/breadcrumb|section navigation/i.test(el.getAttribute('aria-label') || '')) return true;
   if (el.getAttribute('role') === 'status') return true;
   if (/whatsapp/i.test(el.getAttribute('aria-label') || '') && tag === 'a' && cs.borderRadius === '50%') {
     return true;
@@ -961,13 +1227,95 @@ const cloneComputedElement = (
     .join('');
 
   if (CONVERT_TO_DIV_TAGS.has(tag)) tag = 'div';
+  const origTag = String(el.tagName || '').toLowerCase();
+  let extraHrefAttr = '';
   if (tag === 'button') {
-    tag = /^(block|flex|grid|table)$/.test(disp) ? 'div' : 'span';
+    const btnTxt = String(el.textContent || '').trim();
+    const ariaTxt = String(el.getAttribute('aria-label') || '');
+    if (/print|save as pdf/i.test(btnTxt)) {
+      tag = 'a';
+      extraHrefAttr = '#action:print';
+    } else if (el.classList.contains('more') && /protect/i.test(`${btnTxt} ${ariaTxt}`)) {
+      tag = 'a';
+      extraHrefAttr = '#ch-protect';
+    } else if (el.classList.contains('promise-go')) {
+      tag = 'a';
+      extraHrefAttr = '#hygiene';
+    } else if (el.classList.contains('pledge-go')) {
+      tag = 'a';
+      extraHrefAttr = '#care';
+    } else if (el.classList.contains('ch-else-btn')) {
+      tag = 'a';
+      extraHrefAttr = '#switch-side:account';
+    } else if (el.classList.contains('pol-link')) {
+      tag = 'a';
+      const lowPol = btnTxt.toLowerCase();
+      if (lowPol.includes('deposit')) extraHrefAttr = '/deposit';
+      else if (lowPol.includes('refund') || lowPol.includes('cancel')) extraHrefAttr = '/refunds';
+      else if (lowPol.includes('care') || lowPol.includes('clean') || lowPol.includes('damage')) extraHrefAttr = '/care-policy';
+      else if (lowPol.includes('term')) extraHrefAttr = '/terms';
+      else if (lowPol.includes('privacy')) extraHrefAttr = '/privacy';
+      else if (lowPol.includes('cookie')) extraHrefAttr = '/cookies';
+      else extraHrefAttr = '/terms';
+    } else if (
+      el.classList.contains('btn-wa') ||
+      (el.classList.contains('chan-go') && /chat|whatsapp/i.test(btnTxt))
+    ) {
+      tag = 'a';
+      extraHrefAttr =
+        'https://wa.me/919301980041?text=Hello%20House%20of%20Kaira%2C%20I%20have%20a%20question.';
+    } else if (
+      (el.classList.contains('btn-line') && /write to us/i.test(btnTxt)) ||
+      (el.classList.contains('chan-go') && /email/i.test(btnTxt))
+    ) {
+      tag = 'a';
+      const stillText = String(el.closest('.still')?.textContent || '');
+      const emailMatch = stillText.match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i);
+      const emailAddr = emailMatch ? emailMatch[0] : 'hello@houseofkaira.com';
+      extraHrefAttr = `mailto:${emailAddr}?subject=A%20question%20for%20House%20of%20Kaira`;
+    } else if (el.classList.contains('chan-go') && /account/i.test(btnTxt)) {
+      tag = 'a';
+      extraHrefAttr = '/profile';
+    } else {
+      tag = /^(block|flex|grid|table)$/.test(disp) ? 'div' : 'span';
+    }
   }
 
   const attrs: string[] = [];
+  const rawClassList = String(el.getAttribute('class') || '');
+  const fxClasses: string[] = [];
+  const existingFx = sanitizeHokClassAttr(rawClassList);
+  if (existingFx) fxClasses.push(existingFx);
+  if (/\b(?:orbit-pill|pill|chip)\b/i.test(rawClassList)) fxClasses.push('hok-fx-pill');
+  const isSolidFaqBtn = /\b(?:promise-go|pledge-go|btn-wa)\b/i.test(rawClassList);
+  const isOutlineFaqBtn = /\b(?:btn-line)\b/i.test(rawClassList);
+  if (
+    /\b(?:btn|cta|action-btn)\b/i.test(rawClassList) ||
+    isSolidFaqBtn ||
+    isOutlineFaqBtn ||
+    (origTag === 'button' && !extraHrefAttr && cs.cursor === 'pointer')
+  ) {
+    fxClasses.push(
+      /\boutline\b/i.test(rawClassList) || isOutlineFaqBtn
+        ? 'hok-fx-btn hok-fx-btn-outline'
+        : isSolidFaqBtn
+        ? 'hok-fx-btn hok-fx-btn-solid'
+        : 'hok-fx-btn',
+    );
+  }
+  if (extraHrefAttr && !isSolidFaqBtn && !isOutlineFaqBtn) {
+    fxClasses.push('hok-fx-arrow-link');
+  }
+  if (/\b(?:philosophy-card|pillar-card|step-card|editorial-card|feature-card|glance-card|way-card)\b/i.test(rawClassList)) {
+    fxClasses.push(/#1a1612|#1e1412|rgb\(26,\s*22,\s*18\)/i.test(cs.backgroundColor) ? 'hok-fx-dark-card' : 'hok-fx-card');
+  }
+  if (/\bfounder-monogram\b/i.test(rawClassList)) fxClasses.push('hok-fx-monogram-ring');
+  if (/\bscroll-cue\b/i.test(rawClassList)) fxClasses.push('hok-fx-scroll-cue');
+  const finalFx = sanitizeHokClassAttr(fxClasses.join(' '));
+  if (finalFx) attrs.push(`class="${escapeAttr(finalFx)}"`);
+
   if (tag === 'a') {
-    const rawHref = el.getAttribute('href') || '';
+    const rawHref = extraHrefAttr || el.getAttribute('href') || '';
     const normHref = rawHref.startsWith(originUrl) ? rawHref.slice(originUrl.length) || '/' : rawHref;
     if (isSafeLinkHref(normHref)) {
       attrs.push(`href="${escapeAttr(normHref)}"`);
@@ -984,6 +1332,8 @@ const cloneComputedElement = (
     const rsSpan = el.getAttribute('rowspan');
     if (csSpan) attrs.push(`colspan="${escapeAttr(csSpan)}"`);
     if (rsSpan) attrs.push(`rowspan="${escapeAttr(rsSpan)}"`);
+  } else if (tag === 'details') {
+    if (el.hasAttribute('open')) attrs.push('open');
   }
 
   if (styles.length > 0) {
@@ -1007,22 +1357,73 @@ export interface ImportedFaqItem {
   answerHtml: string;
 }
 
+export interface ImportedTabItem {
+  id: string;
+  label: string;
+  sublabel?: string;
+  accentColor?: string;
+  contentHtml: string;
+}
+
 export interface ImportedDynamicBlock {
   id: string;
-  type: 'rich' | 'faq';
+  type: 'rich' | 'faq' | 'tabs';
   cardLabel: string;
   heading: string;
   subtitle?: string;
+  side?: string;
+  sectionNumber?: string;
+  barLabel?: string;
+  animation?: 'fade-up' | 'fade-in' | 'slide-left' | 'scale-in' | 'none';
   htmlContent?: string;
   items?: ImportedFaqItem[];
+  tabStyle?: 'pill' | 'letters' | 'underline';
+  introHtml?: string;
+  footerHtml?: string;
+  tabs?: ImportedTabItem[];
+  showRentalPlanner?: boolean;
+  careNoteHtml?: string;
+}
+
+export interface ImportedPopularLink {
+  id: string;
+  label: string;
+  targetId: string;
+  side?: string;
+}
+
+export interface ImportedPageSide {
+  id: string;
+  eyebrow: string;
+  title: string;
+  shortLabel: string;
+  bgGradient?: string;
+  countLabel?: string;
+  dotColor?: string;
+  showArch?: boolean;
+  isHiddenCard?: boolean;
+  sectionKicker?: string;
+  sectionTitle?: string;
+  sectionItalicWord?: string;
+  sectionSubtitle?: string;
 }
 
 export interface ImportedPageResult {
   eyebrow: string;
   title: string;
+  heroItalicWord?: string;
   subtitle: string;
   bgColor?: string;
   textColor?: string;
+  enableSearch?: boolean;
+  searchPlaceholder?: string;
+  popularLinks?: ImportedPopularLink[];
+  enableSectionBar?: boolean;
+  sides?: ImportedPageSide[];
+  sidesStyle?: 'bar' | 'arch-cards';
+  sidesLabel?: string;
+  faqLayout?: 'accordion' | 'split-reading';
+  showFloatingWhatsApp?: boolean;
   blocks: ImportedDynamicBlock[];
 }
 
@@ -1039,7 +1440,7 @@ const extractHeroText = (heroEl: Element | null, root: Element) => {
   }
 
   const eyebrowEl = heroEl.querySelector(
-    '.au-hero__coming-soon-tag, .fq-eyebrow span, .fq-eyebrow, [class*="eyebrow"], [class*="__eyebrow"]',
+    '.au-hero__coming-soon-tag, .ch-hello, .fq-eyebrow span, .fq-eyebrow, [class*="eyebrow"], [class*="__eyebrow"]',
   );
   const h1El = heroEl.querySelector('h1') || root.querySelector('h1');
   const candidateSubs = Array.from(
@@ -1049,7 +1450,8 @@ const extractHeroText = (heroEl: Element | null, root: Element) => {
   );
   const subEl = candidateSubs.find((p) => {
     if (!p.textContent?.trim()) return false;
-    if (p.closest('.crumbs, [aria-label*="breadcrumb" i], .fq-eyebrow, .pf-pop')) return false;
+    if (p.closest('.crumbs, [aria-label*="breadcrumb" i], .fq-eyebrow, .pf-pop, .ch-cards-section, .ch-lede, .promise, .ch-else')) return false;
+    if (p.classList.contains('ch-lede')) return false;
     if (eyebrowEl && (p === eyebrowEl || eyebrowEl.contains(p))) return false;
     return true;
   });
@@ -1064,7 +1466,7 @@ const extractHeroText = (heroEl: Element | null, root: Element) => {
 const extractCleanFaqAnswerHtml = (ansEl: Element | null, originUrl: string): string => {
   if (!ansEl) return '';
   const clone = ansEl.cloneNode(true) as HTMLElement;
-  clone.querySelectorAll('.cq-foot, script, style').forEach((n) => n.remove());
+  clone.querySelectorAll('.cq-foot, .q-foot, .cq-acts, .ans-foot, script, style').forEach((n) => n.remove());
   // Convert .note callout divs to clean styled blockquotes
   clone.querySelectorAll('.note').forEach((noteEl) => {
     const bq = document.createElement('blockquote');
@@ -1079,6 +1481,12 @@ const extractCleanFaqAnswerHtml = (ansEl: Element | null, originUrl: string): st
   });
   return sanitizeRichHtmlAdmin(clone.innerHTML);
 };
+
+const escapeHtmlText = (raw: string): string =>
+  String(raw || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
 
 const isTransparentLayoutWrapper = (el: HTMLElement, cs: CSSStyleDeclaration): boolean => {
   const cls = typeof el.className === 'string' ? el.className : '';
@@ -1146,9 +1554,11 @@ export function importStructuredPageFromIframe(liveUrl: string): Promise<Importe
       settled = true;
       cleanup();
       reject(new Error('Timed out while loading live page UI.'));
-    }, 12000);
+    }, 25000);
 
-    const runExtraction = (win: Window, doc: Document) => {
+    const sleep = (ms: number) => new Promise<void>((res) => window.setTimeout(res, ms));
+
+    const runExtraction = async (win: Window, doc: Document) => {
       if (settled) return;
       try {
         if (doc.getElementById('page-not-found')) {
@@ -1157,11 +1567,11 @@ export function importStructuredPageFromIframe(liveUrl: string): Promise<Importe
           );
         }
 
-        // Force scroll-reveal sections visible inside the unscrolled hidden iframe
+        // Force scroll-reveal sections & entrance elements visible inside the unscrolled hidden iframe
         if (doc.head) {
           const revealFixStyle = doc.createElement('style');
           revealFixStyle.textContent =
-            '.reveal, .reveal-stagger, .reveal-stagger *, .hok-hiw-r, [class*="reveal"] { opacity: 1 !important; transform: none !important; transition: none !important; animation: none !important; visibility: visible !important; }';
+            '.reveal, .reveal-stagger, .reveal-stagger *, .hok-hiw-r, .enter, .dp-enter, [class*="reveal"] { opacity: 1 !important; transform: none !important; transition: none !important; animation: none !important; visibility: visible !important; }';
           doc.head.appendChild(revealFixStyle);
           void doc.body?.offsetHeight;
         }
@@ -1181,9 +1591,29 @@ export function importStructuredPageFromIframe(liveUrl: string): Promise<Importe
         const textColor = isPlainSixHex(textCand) ? textCand : undefined;
 
         const heroEl = root.querySelector(
-          '.dp-hero, .au-hero, .hok-hiw-hero, .fq-hero, .cu-hero, .sh-hero, .sg-hero, .terms-hero, .privacy-hero, .cookie-hero, .care-hero, [class*="-hero"], [class*="__hero"], header',
+          '.dp-hero, .au-hero, .hok-hiw-hero, .fq-hero, .ch-hero, .cu-hero, .sh-hero, .sg-hero, .terms-hero, .privacy-hero, .cookie-hero, .care-hero, [class*="-hero"], [class*="__hero"], header',
         );
         const heroText = extractHeroText(heroEl, root);
+        const heroItalicWord =
+          heroEl?.querySelector('h1 em')?.textContent?.replace(/\s+/g, ' ').trim() || undefined;
+        const searchInputEl = (heroEl || root).querySelector(
+          'input[type="search"], .ch-search input, input[placeholder*="search" i]',
+        ) as HTMLInputElement | null;
+        const enableSearch = Boolean(searchInputEl);
+        const searchPlaceholder = searchInputEl?.getAttribute('placeholder')?.trim() || undefined;
+        const enableSectionBar = Boolean(
+          doc.querySelector(
+            '.secbar, .secbar-in, .sg-bar, .sg-bar-inner, .terms-section-bar, .privacy-section-bar, .cookie-section-bar, .hok-hiw-cn, nav[aria-label*="section navigation" i], nav[aria-label*="chapters navigation" i]',
+          ),
+        );
+        const sgBarLabels = Array.from(doc.querySelectorAll('.sg-bar .sg-bar-tab')).map((el) =>
+          el.textContent?.replace(/\s+/g, ' ').trim() || '',
+        );
+        const showFloatingWhatsApp = Boolean(
+          doc.querySelector(
+            '.wa-float, .whatsapp-float, [class*="wa-float"], [class*="whatsapp-float"], [class*="floating-wa"], [class*="wa-fab"]',
+          ),
+        );
 
         const blocks: ImportedDynamicBlock[] = [];
         const baseStamp = Date.now();
@@ -1205,51 +1635,232 @@ export function importStructuredPageFromIframe(liveUrl: string): Promise<Importe
               cardLabel: 'House Highlights',
               heading: '',
               subtitle: '',
+              side: 'all',
+              animation: 'fade-up',
               htmlContent: factsClean,
             });
           }
         }
 
-        const collectSections = (container: Element) => {
-          Array.from(container.children).forEach((child) => {
+        // Preserve Seller Guidelines protection shield card from Hero right column
+        const shieldEl = heroEl?.querySelector('.sg-shield');
+        if (shieldEl) {
+          const shieldInner = cloneComputedElement(shieldEl, win, null, 'block', originUrl);
+          const shieldClean = enhanceDynamicRichHtml(
+            sanitizeRichHtmlAdmin(
+              shieldInner
+                ? `<div style="max-width: 720px; margin: 0 auto;">${shieldInner}</div>`
+                : '',
+            ),
+          );
+          if (shieldClean.trim()) {
+            blocks.push({
+              id: `imp_blk_rich_${baseStamp}_${seq++}`,
+              type: 'rich',
+              cardLabel: shieldEl.querySelector('h2')?.textContent?.trim() || 'Your piece, protected',
+              heading: '',
+              subtitle: '',
+              side: 'all',
+              animation: 'fade-up',
+              htmlContent: shieldClean,
+            });
+          }
+        }
+
+        const extractInteractiveTabsSection = async (
+          sectionEl: HTMLElement,
+          sideTag?: string,
+        ): Promise<ImportedDynamicBlock | null> => {
+          const tablist = sectionEl.querySelector('[role="tablist"]');
+          if (!tablist) return null;
+          const tabButtons = Array.from(tablist.querySelectorAll('[role="tab"]')) as HTMLElement[];
+          if (tabButtons.length < 2 || tabButtons.length > 10) return null;
+
+          const sectionHeading =
+            sectionEl.querySelector('h2, h3, .ex-hd h2, .mod-hd h2')?.textContent?.replace(/\s+/g, ' ').trim() ||
+            `Interactive Section ${seq + 1}`;
+          const sectionSub =
+            sectionEl.querySelector('.ex-hd p, .mod-hd p, header p')?.textContent?.replace(/\s+/g, ' ').trim() ||
+            '';
+
+          const capturedTabs: ImportedTabItem[] = [];
+          for (let idx = 0; idx < tabButtons.length; idx++) {
+            const btn = tabButtons[idx];
+            btn.click();
+            await sleep(75);
+
+            const labelText =
+              btn.querySelector('.mo-l, .st-t, span')?.textContent?.replace(/\s+/g, ' ').trim() ||
+              btn.textContent?.replace(/\s+/g, ' ').trim() ||
+              `Tab ${idx + 1}`;
+            const numText = btn.querySelector('.mo-n')?.textContent?.trim() || '';
+            const fullLabel = numText ? `${numText} · ${labelText}` : labelText;
+
+            const panelEl =
+              sectionEl.querySelector('[role="tabpanel"]') ||
+              sectionEl.querySelector('.ex-card, .mo-panel, .cp-panel, [class*="-panel"]');
+            let cleanPanel = '';
+            if (panelEl) {
+              const panelCqs = Array.from(panelEl.querySelectorAll('.cq')) as HTMLElement[];
+              if (panelCqs.length > 0) {
+                const notesEl = panelEl.querySelector('.mo-notes');
+                const notesHtml = notesEl
+                  ? cloneComputedElement(notesEl, win, null, 'block', originUrl)
+                  : '';
+                const detailsChunks: string[] = [];
+                for (const cq of panelCqs) {
+                  const qTitle =
+                    cq.querySelector('.cq-t')?.textContent?.replace(/\s+/g, ' ').trim() || 'Question';
+                  const cqTagText =
+                    cq.querySelector('.vd, [class*="verdict"], .cq-tag')?.textContent?.replace(/\s+/g, ' ').trim() || '';
+                  let ansNode = cq.querySelector('.ans, .cq-pad, .cq-body');
+                  if (!ansNode) {
+                    const cqBtn = cq.querySelector('.cq-b') as HTMLElement | null;
+                    cqBtn?.click();
+                    await sleep(20);
+                    ansNode = cq.querySelector('.ans, .cq-pad, .cq-body');
+                  }
+                  const ansHtml = extractCleanFaqAnswerHtml(ansNode, originUrl);
+                  const badgeHtml = cqTagText
+                    ? `<span style="font-family: 'DM Sans', sans-serif; font-size: 10px; text-transform: uppercase; letter-spacing: 0.14em; color: #9c7c45; margin-left: auto; margin-right: 8px;">${escapeHtmlText(cqTagText)}</span>`
+                    : '';
+                  detailsChunks.push(
+                    `<details class="hok-fx-details"><summary><span>${escapeHtmlText(qTitle)}</span>${badgeHtml}</summary><div class="hok-fx-details-body">${ansHtml}</div></details>`,
+                  );
+                }
+                const combinedHtml = `${notesHtml ? `<div style="margin-bottom: 16px;">${notesHtml}</div>` : ''}<div>${detailsChunks.join('')}</div>`;
+                cleanPanel = enhanceDynamicRichHtml(sanitizeRichHtmlAdmin(combinedHtml));
+              } else {
+                const rawPanel = cloneComputedElement(panelEl, win, null, 'block', originUrl);
+                cleanPanel = enhanceDynamicRichHtml(sanitizeRichHtmlAdmin(rawPanel));
+              }
+            }
+            if (cleanPanel.trim()) {
+              capturedTabs.push({
+                id: btn.id || `imp_tab_${baseStamp}_${seq}_${idx}`,
+                label: fullLabel,
+                accentColor: '#1a1612',
+                contentHtml: cleanPanel,
+              });
+            }
+          }
+
+          if (capturedTabs.length === 0) return null;
+          return {
+            id: sectionEl.id || `imp_blk_tabs_${baseStamp}_${seq++}`,
+            type: 'tabs',
+            cardLabel: `${sectionHeading} (Interactive Tabs)`,
+            heading: sectionHeading,
+            subtitle: sectionSub,
+            side: sideTag,
+            barLabel: sectionHeading.slice(0, 28),
+            animation: 'fade-up',
+            tabStyle: 'underline',
+            tabs: capturedTabs,
+          };
+        };
+
+        const collectSections = async (
+          container: Element,
+          sideTag: string | undefined,
+          outList: Array<{ block: ImportedDynamicBlock; fingerprint: string }>,
+        ) => {
+          for (const child of Array.from(container.children)) {
             const childEl = child as HTMLElement;
-            if (heroEl && (childEl === heroEl || heroEl.contains(childEl))) return;
+            if (heroEl && (childEl === heroEl || heroEl.contains(childEl))) continue;
             const cs = win.getComputedStyle(childEl);
-            if (shouldSkipImportEl(childEl, cs)) return;
-            if (!childEl.textContent?.trim() && !childEl.querySelector('img, svg')) return;
+            if (shouldSkipImportEl(childEl, cs)) continue;
+            if (!childEl.textContent?.trim() && !childEl.querySelector('img, svg')) continue;
 
             // If wrapper itself contains hero alongside other content, descend
             if (heroEl && childEl.contains(heroEl)) {
-              collectSections(childEl);
-              return;
+              await collectSections(childEl, sideTag, outList);
+              continue;
             }
 
-            const cqEls = Array.from(childEl.querySelectorAll('.cq'));
+            // Skip wrapper if it contains a page-level .mode-bar (already iterated outside)
+            if (childEl.querySelector('.mode-bar')) {
+              await collectSections(childEl, sideTag, outList);
+              continue;
+            }
+
+            // Section containing a self-contained tablist + tabpanel (Deposit worked examples, Care moments, Care piece-by-piece, etc.)
+            const hasSectionTablist = Boolean(
+              childEl.querySelector('[role="tablist"] [role="tab"]') &&
+                childEl.querySelector('[role="tabpanel"]'),
+            );
+            if (hasSectionTablist) {
+              const tabBlk = await extractInteractiveTabsSection(childEl, sideTag);
+              if (tabBlk) {
+                const fp = `${childEl.id}|tabs|${tabBlk.heading}`;
+                outList.push({ block: tabBlk, fingerprint: fp });
+                continue;
+              }
+            }
+
+            const cqEls = Array.from(childEl.querySelectorAll('.cq, .q'));
             if (
               cqEls.length > 0 &&
               (childEl.classList.contains('sec') ||
+                childEl.classList.contains('ch') ||
                 childEl.tagName.toLowerCase() === 'section')
             ) {
               const headingText =
-                childEl.querySelector('.sec-hd h2, h2, h3')?.textContent?.trim() ||
+                childEl.querySelector('.sec-hd h2, .ch-head h2, h2, h3')?.textContent?.trim() ||
                 `FAQ Section ${seq + 1}`;
               const summaryText =
-                childEl.querySelector('.sec-hd p')?.textContent?.trim() || '';
+                childEl.querySelector('.sec-hd p, .ch-head p, .ch-intro')?.textContent?.trim() || '';
               const numText = childEl.querySelector('.sec-n')?.textContent?.trim() || '';
               const cardLabel = numText ? `${numText} · ${headingText}` : headingText;
+              const chIdx = childEl.classList.contains('ch')
+                ? Array.from(doc.querySelectorAll('section.ch')).indexOf(childEl)
+                : -1;
+              const resolvedBarLabel =
+                (chIdx >= 0 && sgBarLabels[chIdx]) ? sgBarLabels[chIdx] : headingText;
+
+              const featureEl = childEl.querySelector('.ch-feature') as HTMLElement | null;
+              let emittedFeatureBlock = false;
+              if (featureEl) {
+                const rawFeature = cloneComputedElement(featureEl, win, null, 'block', originUrl);
+                const cleanFeature = enhanceDynamicRichHtml(sanitizeRichHtmlAdmin(rawFeature));
+                if (cleanFeature.trim()) {
+                  const featureBlock: ImportedDynamicBlock = {
+                    id: childEl.id || `imp_blk_rich_${baseStamp}_${seq++}`,
+                    type: 'rich',
+                    cardLabel: `${cardLabel} (Overview)`,
+                    heading: headingText,
+                    subtitle: summaryText,
+                    side: sideTag,
+                    sectionNumber: numText || undefined,
+                    barLabel: resolvedBarLabel,
+                    animation: 'fade-up',
+                    htmlContent: cleanFeature,
+                  };
+                  outList.push({
+                    block: featureBlock,
+                    fingerprint: `feature|${featureBlock.id}|${headingText}`,
+                  });
+                  emittedFeatureBlock = true;
+                }
+              }
 
               const items: ImportedFaqItem[] = cqEls.map((cq, qIdx) => {
-                const qText = cq.querySelector('.cq-t')?.textContent?.trim() || `Question ${qIdx + 1}`;
-                const vd = cq.querySelector('.vd');
+                const qText =
+                  cq.querySelector('.cq-t, .q-text')?.textContent?.trim() || `Question ${qIdx + 1}`;
+                const vd = cq.querySelector('.vd, .q-tag, [class*="verdict"], .cq-tag');
                 const badgeText = vd?.textContent?.trim() || '';
-                const badgeTone: 'neutral' | 'good' | 'caution' = vd?.classList.contains('v-yes')
-                  ? 'good'
-                  : vd?.classList.contains('v-no')
-                  ? 'caution'
-                  : 'neutral';
-                const answerHtml = extractCleanFaqAnswerHtml(cq.querySelector('.ans'), originUrl);
+                const badgeTone: 'neutral' | 'good' | 'caution' =
+                  vd?.classList.contains('v-yes') || vd?.classList.contains('yes')
+                    ? 'good'
+                    : vd?.classList.contains('v-no') || vd?.classList.contains('no')
+                    ? 'caution'
+                    : 'neutral';
+                const answerHtml = extractCleanFaqAnswerHtml(
+                  cq.querySelector('.ans, .q-ans, .cq-pad, .cq-body'),
+                  originUrl,
+                );
                 return {
-                  id: `imp_faq_${baseStamp}_${seq}_${qIdx}`,
+                  id: cq.id || `imp_faq_${baseStamp}_${seq}_${qIdx}`,
                   question: qText,
                   badgeText,
                   badgeTone,
@@ -1257,25 +1868,33 @@ export function importStructuredPageFromIframe(liveUrl: string): Promise<Importe
                 };
               });
 
-              blocks.push({
-                id: `imp_blk_faq_${baseStamp}_${seq++}`,
+              const faqBlock: ImportedDynamicBlock = {
+                id: emittedFeatureBlock
+                  ? `${childEl.id || `imp_blk_faq_${baseStamp}_${seq++}`}-qs`
+                  : childEl.id || `imp_blk_faq_${baseStamp}_${seq++}`,
                 type: 'faq',
-                cardLabel,
-                heading: headingText,
-                subtitle: summaryText,
+                cardLabel: emittedFeatureBlock ? `${cardLabel} · Q&As` : cardLabel,
+                heading: emittedFeatureBlock ? '' : headingText,
+                subtitle: emittedFeatureBlock ? '' : summaryText,
+                side: sideTag,
+                sectionNumber: emittedFeatureBlock ? undefined : numText || undefined,
+                barLabel: emittedFeatureBlock ? undefined : resolvedBarLabel,
+                animation: 'fade-up',
                 items,
-              });
-              return;
+              };
+              const fp = `faq|${faqBlock.id}|${headingText}`;
+              outList.push({ block: faqBlock, fingerprint: fp });
+              continue;
             }
 
             if (isTransparentLayoutWrapper(childEl, cs)) {
-              collectSections(childEl);
-              return;
+              await collectSections(childEl, sideTag, outList);
+              continue;
             }
 
             const rawHtml = cloneComputedElement(childEl, win, null, 'block', originUrl);
-            const cleanHtml = sanitizeRichHtmlAdmin(rawHtml);
-            if (!cleanHtml.trim()) return;
+            const cleanHtml = enhanceDynamicRichHtml(sanitizeRichHtmlAdmin(rawHtml));
+            if (!cleanHtml.trim()) continue;
 
             const headingCand =
               childEl
@@ -1285,23 +1904,378 @@ export function importStructuredPageFromIframe(liveUrl: string): Promise<Importe
               childEl.getAttribute('aria-label')?.trim() ||
               `Section ${seq + 1}`;
 
-            blocks.push({
-              id: `imp_blk_rich_${baseStamp}_${seq++}`,
+            const richBlock: ImportedDynamicBlock = {
+              id: childEl.id || `imp_blk_rich_${baseStamp}_${seq++}`,
               type: 'rich',
               cardLabel: headingCand,
               heading: '',
               subtitle: '',
+              side: sideTag,
+              barLabel: childEl.id && headingCand.length <= 28 ? headingCand : undefined,
+              animation: 'fade-up',
               htmlContent: cleanHtml,
-            });
-          });
+            };
+            const fp = String(childEl.textContent || '')
+              .replace(/\s+/g, ' ')
+              .trim()
+              .slice(0, 140);
+            outList.push({ block: richBlock, fingerprint: fp });
+          }
         };
 
-        collectSections(root);
+        // Detect page-level mode-bar perspective switcher (e.g. Refunds PolicyTabs)
+        const modeBarButtons = Array.from(
+          doc.querySelectorAll('.mode-bar .mode-tab'),
+        ) as HTMLElement[];
+        const faqMomentCards = Array.from(
+          doc.querySelectorAll('.ch-card[data-m]'),
+        ) as HTMLElement[];
+        let extractedSides: ImportedPageSide[] | undefined;
+        let sidesStyle: 'bar' | 'arch-cards' | undefined;
+        let sidesLabel: string | undefined;
+        let faqLayout: 'accordion' | 'split-reading' | undefined;
+
+        if (modeBarButtons.length >= 2 && modeBarButtons.length <= 4) {
+          extractedSides = [];
+          const perSideCollected: Array<{
+            sideId: string;
+            entries: Array<{ block: ImportedDynamicBlock; fingerprint: string }>;
+          }> = [];
+
+          for (let mIdx = 0; mIdx < modeBarButtons.length; mIdx++) {
+            const btn = modeBarButtons[mIdx];
+            btn.click();
+            await sleep(95);
+
+            const kicker = btn.querySelector('.mt-k')?.textContent?.trim() || 'Policy perspective';
+            const titleText =
+              btn.querySelector('.mt-t')?.textContent?.trim() ||
+              btn.textContent?.replace(/\s+/g, ' ').trim() ||
+              `View ${mIdx + 1}`;
+            const rawSideId = titleText
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, '-')
+              .replace(/^-+|-+$/g, '') || `side-${mIdx + 1}`;
+            extractedSides.push({
+              id: rawSideId,
+              eyebrow: kicker,
+              title: titleText,
+              shortLabel: titleText,
+            });
+
+            const entries: Array<{ block: ImportedDynamicBlock; fingerprint: string }> = [];
+            await collectSections(root, rawSideId, entries);
+            perSideCollected.push({ sideId: rawSideId, entries });
+          }
+
+          // Deduplicate blocks appearing identically on multiple sides -> mark side: 'all'
+          const fpCount = new Map<string, number>();
+          perSideCollected.forEach((sc) => {
+            const seenLocal = new Set<string>();
+            sc.entries.forEach((e) => {
+              if (!seenLocal.has(e.fingerprint)) {
+                seenLocal.add(e.fingerprint);
+                fpCount.set(e.fingerprint, (fpCount.get(e.fingerprint) || 0) + 1);
+              }
+            });
+          });
+          const emittedShared = new Set<string>();
+          perSideCollected.forEach((sc) => {
+            sc.entries.forEach(({ block, fingerprint }) => {
+              if ((fpCount.get(fingerprint) || 0) > 1) {
+                if (emittedShared.has(fingerprint)) return;
+                emittedShared.add(fingerprint);
+                blocks.push({ ...block, side: 'all' });
+              } else {
+                blocks.push(block);
+              }
+            });
+          });
+        } else if (faqMomentCards.length >= 2 && faqMomentCards.length <= 8) {
+          // FAQs Concierge Hero Moment cards (.ch-card[data-m]) + section chips + reading-pane Q&As
+          extractedSides = [];
+          sidesStyle = 'arch-cards';
+          faqLayout = 'split-reading';
+          sidesLabel =
+            doc.querySelector('.ch-lede')?.textContent?.replace(/\s+/g, ' ').trim() ||
+            'Or choose where you are';
+
+          // Preserve Hygiene Promise Banner & Account quick link right under the 6 Arch Moment Cards
+          const faqTopBanners: Array<{ idPrefix: string; selector: string; cardLabel: string }> = [
+            { idPrefix: 'imp_faq_promise', selector: '.promise', cardLabel: 'Our Hygiene Promise' },
+            { idPrefix: 'imp_faq_account_link', selector: '.ch-else', cardLabel: 'Looking for something else?' },
+          ];
+          faqTopBanners.forEach(({ idPrefix, selector, cardLabel }) => {
+            const el = doc.querySelector(selector) as HTMLElement | null;
+            if (!el) return;
+            const rawHtml = cloneComputedElement(el, win, null, 'block', originUrl);
+            const cleanHtml = enhanceDynamicRichHtml(sanitizeRichHtmlAdmin(rawHtml));
+            if (cleanHtml.trim()) {
+              blocks.push({
+                id: `${idPrefix}_${baseStamp}_${seq++}`,
+                type: 'rich',
+                cardLabel,
+                heading: '',
+                subtitle: '',
+                side: 'all',
+                animation: 'fade-up',
+                htmlContent: cleanHtml,
+              });
+            }
+          });
+
+          const extractVisibleFaqRows = async (
+            sectionHeading: string,
+            barLabel: string,
+            sideId: string,
+            momentTitle: string,
+          ) => {
+            const rows = Array.from(
+              doc.querySelectorAll('#moment-section .cl .cq'),
+            ) as HTMLElement[];
+            if (rows.length === 0) return;
+
+            const items: ImportedFaqItem[] = [];
+            for (let rIdx = 0; rIdx < rows.length; rIdx++) {
+              const row = rows[rIdx];
+              const rowBtn = row.querySelector('.cq-b') as HTMLElement | null;
+              rowBtn?.click();
+              await new Promise<void>((r) => win.requestAnimationFrame(() => r()));
+              await sleep(14);
+
+              const qText =
+                row.querySelector('.cq-t')?.textContent?.replace(/\s+/g, ' ').trim() ||
+                `Question ${rIdx + 1}`;
+              const badgeText =
+                row.querySelector('.cq-tag')?.textContent?.replace(/\s+/g, ' ').trim() || '';
+              const badgeLow = badgeText.toLowerCase();
+              const badgeTone: 'neutral' | 'good' | 'caution' = badgeLow.includes('preloved')
+                ? 'good'
+                : badgeLow.includes('rent')
+                ? 'caution'
+                : 'neutral';
+              const ansSource =
+                doc.querySelector('#moment-section .pane .ans') ||
+                row.querySelector('.cq-inline .ans') ||
+                row.querySelector('.ans, .cq-pad, .cq-body');
+              const answerHtml = extractCleanFaqAnswerHtml(ansSource, originUrl);
+              const rawQId = row.id.replace(/^q-/, '').trim();
+
+              items.push({
+                id: rawQId || `imp_faq_${baseStamp}_${seq}_${rIdx}`,
+                question: qText,
+                badgeText: badgeText || undefined,
+                badgeTone,
+                answerHtml,
+              });
+            }
+
+            if (items.length > 0) {
+              const hasRentalPlan = Boolean(doc.querySelector('#moment-section .plan'));
+              const pledgeEl = doc.querySelector('#moment-section .pledge') as HTMLElement | null;
+              let careNoteHtml: string | undefined;
+              if (pledgeEl) {
+                const rawPledge = cloneComputedElement(pledgeEl, win, null, 'block', originUrl);
+                const cleanPledge = enhanceDynamicRichHtml(sanitizeRichHtmlAdmin(rawPledge));
+                if (cleanPledge.trim()) careNoteHtml = cleanPledge;
+              }
+              blocks.push({
+                id: `imp_blk_faq_${baseStamp}_${seq++}`,
+                type: 'faq',
+                cardLabel: `${momentTitle} · ${sectionHeading}`,
+                heading: sectionHeading,
+                subtitle: '',
+                side: sideId,
+                barLabel: barLabel.slice(0, 28),
+                animation: 'fade-up',
+                showRentalPlanner: hasRentalPlan || undefined,
+                careNoteHtml,
+                items,
+              });
+            }
+          };
+
+          const collectCurrentMomentSections = async (momentId: string, titleText: string) => {
+            const chips = Array.from(
+              doc.querySelectorAll('#moment-section .mo-chips .mo-chip'),
+            ) as HTMLElement[];
+
+            if (chips.length > 0) {
+              for (let cIdx = 0; cIdx < chips.length; cIdx++) {
+                const chip = chips[cIdx];
+                chip.click();
+                await sleep(60);
+                const chipTitle =
+                  chip.querySelector('span')?.textContent?.replace(/\s+/g, ' ').trim() ||
+                  chip.textContent?.replace(/\s+/g, ' ').trim() ||
+                  `Section ${cIdx + 1}`;
+                await extractVisibleFaqRows(chipTitle, chipTitle, momentId, titleText);
+              }
+            } else {
+              const momentHeading =
+                doc.querySelector('#moment-section .mo-h2')?.textContent?.replace(/\s+/g, ' ').trim() ||
+                titleText;
+              await extractVisibleFaqRows(momentHeading, titleText, momentId, titleText);
+            }
+          };
+
+          for (let mIdx = 0; mIdx < faqMomentCards.length; mIdx++) {
+            const card = faqMomentCards[mIdx];
+            const momentId =
+              card.getAttribute('data-m')?.trim() || `moment-${mIdx + 1}`;
+            const eyebrow =
+              card.querySelector('.for')?.textContent?.replace(/\s+/g, ' ').trim() ||
+              'FAQ moment';
+            const titleText =
+              card.querySelector('.t')?.textContent?.replace(/\s+/g, ' ').trim() ||
+              `Moment ${mIdx + 1}`;
+            const countLabel =
+              card.querySelector('.n')?.textContent?.replace(/\s+/g, ' ').trim() || undefined;
+            const inlineBg = String(card.style.background || '').trim();
+            const compBgImg = win.getComputedStyle(card).backgroundImage;
+            const bgGradient = inlineBg
+              ? inlineBg
+              : compBgImg && compBgImg !== 'none' && isSafeGradient(compBgImg)
+              ? compBgImg
+              : undefined;
+            const dotColor = /renting/i.test(eyebrow)
+              ? '#C45C3E'
+              : /preloved/i.test(eyebrow)
+              ? '#D4B16A'
+              : '#C9A96E';
+
+            card.click();
+            await sleep(90);
+
+            const secKicker =
+              doc.querySelector('#moment-section .mo-k')?.textContent?.replace(/\s+/g, ' ').trim() ||
+              eyebrow;
+            const secTitle =
+              doc.querySelector('#moment-section .mo-h2')?.textContent?.replace(/\s+/g, ' ').trim() ||
+              titleText;
+            const secItalicWord =
+              doc.querySelector('#moment-section .mo-h2 em')?.textContent?.replace(/\s+/g, ' ').trim() ||
+              undefined;
+            const secSubtitle =
+              doc.querySelector('#moment-section .mo-sub')?.textContent?.replace(/\s+/g, ' ').trim() ||
+              undefined;
+
+            extractedSides.push({
+              id: momentId,
+              eyebrow,
+              title: titleText,
+              shortLabel: titleText,
+              bgGradient,
+              countLabel,
+              dotColor,
+              showArch: true,
+              sectionKicker: secKicker,
+              sectionTitle: secTitle,
+              sectionItalicWord: secItalicWord,
+              sectionSubtitle: secSubtitle,
+            });
+
+            await collectCurrentMomentSections(momentId, titleText);
+          }
+
+          // Also capture hidden "account" moment when "Your account, data and how to reach us" button exists
+          const accountBtn = doc.querySelector('.ch-else-btn') as HTMLElement | null;
+          if (accountBtn) {
+            accountBtn.click();
+            await sleep(90);
+            const accTitle =
+              accountBtn.textContent?.replace(/\s+/g, ' ').trim() ||
+              'Your account, data and how to reach us';
+            const accKicker =
+              doc.querySelector('#moment-section .mo-k')?.textContent?.replace(/\s+/g, ' ').trim() ||
+              'ACCOUNT & SUPPORT';
+            const accSecTitle =
+              doc.querySelector('#moment-section .mo-h2')?.textContent?.replace(/\s+/g, ' ').trim() ||
+              accTitle;
+            const accItalicWord =
+              doc.querySelector('#moment-section .mo-h2 em')?.textContent?.replace(/\s+/g, ' ').trim() ||
+              undefined;
+            const accSubtitle =
+              doc.querySelector('#moment-section .mo-sub')?.textContent?.replace(/\s+/g, ' ').trim() ||
+              undefined;
+            extractedSides.push({
+              id: 'account',
+              eyebrow: 'ACCOUNT & SUPPORT',
+              title: accTitle,
+              shortLabel: 'My Account',
+              isHiddenCard: true,
+              sectionKicker: accKicker,
+              sectionTitle: accSecTitle,
+              sectionItalicWord: accItalicWord,
+              sectionSubtitle: accSubtitle,
+            });
+            await collectCurrentMomentSections('account', 'Account & Data');
+          }
+
+          // Preserve Policies Line (.pol) & Still Wondering support band (.still) once at bottom across all moments
+          const sharedFaqFooterSelectors = ['.pol', '.still'];
+          sharedFaqFooterSelectors.forEach((sel, fIdx) => {
+            const el = doc.querySelector(sel) as HTMLElement | null;
+            if (!el) return;
+            const rawHtml = cloneComputedElement(el, win, null, 'block', originUrl);
+            const cleanHtml = enhanceDynamicRichHtml(sanitizeRichHtmlAdmin(rawHtml));
+            if (cleanHtml.trim()) {
+              const cardLabel =
+                el.querySelector('h2, h3, strong')?.textContent?.replace(/\s+/g, ' ').trim() ||
+                (sel === '.pol' ? 'The Full Policies' : 'Still Wondering Support Band');
+              blocks.push({
+                id: `imp_faq_footer_${fIdx}_${baseStamp}_${seq++}`,
+                type: 'rich',
+                cardLabel,
+                heading: '',
+                subtitle: '',
+                side: 'all',
+                animation: 'fade-up',
+                htmlContent: cleanHtml,
+              });
+            }
+          });
+        } else {
+          const singleEntries: Array<{ block: ImportedDynamicBlock; fingerprint: string }> = [];
+          await collectSections(root, undefined, singleEntries);
+          singleEntries.forEach(({ block }) => blocks.push(block));
+        }
+
+        // Extract Popular jump chips from Hero and match them to imported FAQ IDs
+        const popButtons = Array.from(
+          (heroEl || root).querySelectorAll('.ch-pop button'),
+        ) as HTMLElement[];
+        const allImportedFaqs = blocks.flatMap((blk) =>
+          blk.type === 'faq' && Array.isArray(blk.items)
+            ? blk.items.map((it) => ({
+                id: it.id,
+                qNorm: it.question.toLowerCase().trim(),
+                side: blk.side && blk.side !== 'all' ? blk.side : undefined,
+              }))
+            : [],
+        );
+        const popularLinks: ImportedPopularLink[] = [];
+        popButtons.forEach((btn, pIdx) => {
+          const label = btn.textContent?.replace(/\s+/g, ' ').trim();
+          if (!label) return;
+          const lNorm = label.toLowerCase();
+          const matchFaq =
+            allImportedFaqs.find((f) => f.qNorm === lNorm) ||
+            allImportedFaqs.find((f) => f.qNorm.includes(lNorm) || lNorm.includes(f.qNorm));
+          if (matchFaq) {
+            popularLinks.push({
+              id: `imp_pop_${baseStamp}_${pIdx}`,
+              label,
+              targetId: matchFaq.id,
+              side: matchFaq.side,
+            });
+          }
+        });
 
         // Fallback to single block if root had custom structure
         if (blocks.length === 0) {
           const rawImported = cloneComputedElement(root, win, null, 'block', originUrl);
-          const cleanHtml = sanitizeRichHtmlAdmin(rawImported);
+          const cleanHtml = enhanceDynamicRichHtml(sanitizeRichHtmlAdmin(rawImported));
           if (cleanHtml.trim()) {
             blocks.push({
               id: `imp_blk_rich_${baseStamp}_0`,
@@ -1309,6 +2283,7 @@ export function importStructuredPageFromIframe(liveUrl: string): Promise<Importe
               cardLabel: heroText.title || 'Imported Page Content',
               heading: '',
               subtitle: '',
+              animation: 'fade-up',
               htmlContent: cleanHtml,
             });
           }
@@ -1324,9 +2299,19 @@ export function importStructuredPageFromIframe(liveUrl: string): Promise<Importe
           resolve({
             eyebrow: heroText.eyebrow,
             title: heroText.title,
+            heroItalicWord,
             subtitle: heroText.subtitle,
             bgColor,
             textColor,
+            enableSearch,
+            searchPlaceholder,
+            popularLinks: popularLinks.length > 0 ? popularLinks : undefined,
+            enableSectionBar: faqLayout === 'split-reading' ? false : enableSectionBar,
+            sides: extractedSides,
+            sidesStyle,
+            sidesLabel,
+            faqLayout,
+            showFloatingWhatsApp,
             blocks,
           });
         }

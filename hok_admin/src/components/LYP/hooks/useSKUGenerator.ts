@@ -46,7 +46,7 @@ export const useSKUGenerator = (designer?: string) => {
   }, []);
 
   const validateSKU = useCallback((sku: string): boolean => {
-    const pattern = /^HOK-[A-Z]{1,3}-\d{3}$/;
+    const pattern = /^HOK-[1-9]\d*$/;
     return pattern.test(sku);
   }, []);
 

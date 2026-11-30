@@ -133,9 +133,12 @@ const MobileEditProfileModal = ({
      Handle Change
      ============================================ */
 
+  const isPhoneLocked = Boolean(profileData?.isPhoneLocked);
+
   const handleChange = (e) => {
     const { name, value } =
       e.target;
+    if (name === "mobile" && isPhoneLocked) return;
 
     setFormData((prev) => ({
       ...prev,
@@ -368,8 +371,20 @@ const MobileEditProfileModal = ({
               onChange={
                 handleChange
               }
+              readOnly={isPhoneLocked}
+              disabled={isPhoneLocked}
+              style={
+                isPhoneLocked
+                  ? { backgroundColor: "#f3efe9", color: "#6e6358", cursor: "not-allowed" }
+                  : undefined
+              }
               className="profile-mobile-mfi-input"
             />
+            {isPhoneLocked && (
+              <div style={{ fontSize: "11px", color: "#8a7e72", marginTop: "4px" }}>
+                Verified via OTP login — mobile number cannot be changed.
+              </div>
+            )}
 
             {errors.mobile && (
               <div className="profile-mobile-mfi-err">

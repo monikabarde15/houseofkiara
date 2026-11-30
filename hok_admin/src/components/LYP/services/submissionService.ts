@@ -1,6 +1,7 @@
 // src/components/LYP/services/submissionService.ts
 
 import {
+  Assessment,
   Submission,
   SubmissionFilters,
   PaginatedResponse,
@@ -143,6 +144,7 @@ export const submissionService = {
   approveSubmission: async (
     submissionId: string,
     by: string,
+    assessment?: Assessment,
   ): Promise<Submission> => {
     return await apiRequest(
       `/submissions/${encodeURIComponent(submissionId)}/decision`,
@@ -155,6 +157,7 @@ export const submissionService = {
             by,
             reason: null,
           },
+          ...(assessment ? { assessment } : {}),
         }),
       },
     );

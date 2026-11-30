@@ -14,6 +14,11 @@ import {
   getFirstName,
   normalizeMemberStatusForApi,
 } from "../config/permissionsRegistry.js";
+import {
+  addAdminSessionToken,
+  findAdminBySessionToken,
+  removeAdminSessionToken,
+} from "../services/adminSessionService.js";
 
 const scrypt = promisify(crypto.scrypt);
 const hashPassword = async (
@@ -50,6 +55,7 @@ export const registerAdmin = async (req, res) => {
       passwordHash: credentials.hash,
       passwordSalt: credentials.salt,
       sessionToken,
+      sessionTokens: [sessionToken],
       roleId: FOUNDER_ROLE_ID,
       status: "Active",
     });
@@ -165,7 +171,7 @@ export const loginAdmin = async (req, res) => {
     }
 
     const sessionToken = crypto.randomBytes(32).toString("hex");
-    admin.sessionToken = sessionToken;
+    addAdminSessionToken(admin, sessionToken);
     await admin.save();
 
     return res.json({
@@ -205,9 +211,9 @@ export const logoutAdmin = async (req, res) => {
     }
 
     if (token) {
-      const admin = await Admin.findOne({ sessionToken: token });
+      const admin = await findAdminBySessionToken(token);
       if (admin) {
-        admin.sessionToken = null;
+        removeAdminSessionToken(admin, token);
         await admin.save();
       }
     }
@@ -394,7 +400,7 @@ export const acceptInvite = async (req, res) => {
       admin.name = member.fullName;
       admin.passwordHash = credentials.hash;
       admin.passwordSalt = credentials.salt;
-      admin.sessionToken = sessionToken;
+      addAdminSessionToken(admin, sessionToken);
       admin.roleId = member.roleId;
       admin.personId = member.personId;
       admin.status = "Active";
@@ -406,6 +412,7 @@ export const acceptInvite = async (req, res) => {
         passwordHash: credentials.hash,
         passwordSalt: credentials.salt,
         sessionToken,
+        sessionTokens: [sessionToken],
         roleId: member.roleId,
         personId: member.personId,
         status: "Active",

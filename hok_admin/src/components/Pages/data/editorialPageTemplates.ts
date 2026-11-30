@@ -1,11 +1,26 @@
-import type { DynamicPageBlock } from '../components/PagesEditorTab';
+import type {
+  DynamicPageBlock,
+  DynamicPageSide,
+  DynamicPopularLink,
+} from '../components/PagesEditorTab';
 import type { PageStyleConfig } from './servicePagesSchema';
+import pricingQaDefaults from './pricingQaDefaults.json';
+import sellerGuidelinesDefaults from './sellerGuidelinesDefaults.json';
 
 export interface EditorialPageTemplate {
   eyebrow: string;
   title: string;
   subtitle: string;
   fullBleed?: boolean;
+  enableAnimations?: boolean;
+  showScrollProgress?: boolean;
+  heroItalicWord?: string;
+  enableSearch?: boolean;
+  searchPlaceholder?: string;
+  popularLinks?: DynamicPopularLink[];
+  enableSectionBar?: boolean;
+  sides?: DynamicPageSide[];
+  showFloatingWhatsApp?: boolean;
   style?: Partial<PageStyleConfig>;
   blocks: DynamicPageBlock[];
 }
@@ -63,7 +78,7 @@ const romanCardsGrid = (
   ${cards
     .map((c) => {
       const accent = c.accentColor || '#c5a880';
-      return `<div style="background-color: #fffefb; border: 1px solid #e8e0d4; border-top: 2px solid ${accent}; padding: 26px 24px; box-shadow: 0 8px 24px rgba(26, 22, 18, 0.04); display: flex; flex-direction: column; justify-content: space-between;">
+      return `<div class="hok-fx-card" style="background-color: #fffefb; border: 1px solid #e8e0d4; border-top: 2px solid ${accent}; padding: 26px 24px; box-shadow: 0 8px 24px rgba(26, 22, 18, 0.04); display: flex; flex-direction: column; justify-content: space-between;">
       <div>
         <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px;">
           <span style="font-family: ${SERIF}; font-size: 24px; font-style: italic; color: ${accent};">${c.numeral}</span>
@@ -87,7 +102,7 @@ const stepGridFour = (
 ): string => `<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 18px;">
   ${steps
     .map(
-      (st) => `<div style="background-color: #fffefb; border: 1px solid #e8e0d4; padding: 22px 20px;">
+      (st) => `<div class="hok-fx-card" style="background-color: #fffefb; border: 1px solid #e8e0d4; padding: 22px 20px;">
       <div style="font-family: ${SANS}; font-size: 10.5px; font-weight: 700; letter-spacing: 0.2em; color: #9c7c45; margin-bottom: 8px;">STEP ${st.number}</div>
       <h4 style="font-family: ${SERIF}; font-size: 21px; font-weight: 500; color: #1e1412; line-height: 1.25; margin: 0 0 8px 0;">${st.title}</h4>
       <p style="font-family: ${SANS}; font-size: 13px; font-weight: 300; color: #4f463e; line-height: 1.65; margin: 0;">${st.body}</p>
@@ -109,8 +124,8 @@ const closingCtaBand = (
   <h3 style="font-family: ${SERIF}; font-size: 32px; font-weight: 400; color: #faf7f2; line-height: 1.15; margin: 0 0 12px 0;">${title}</h3>
   <p style="font-family: ${SANS}; font-size: 14px; font-weight: 300; color: rgba(250, 247, 242, 0.78); line-height: 1.75; margin: 0 auto 24px auto; max-width: 560px;">${body}</p>
   <div style="display: flex; flex-wrap: wrap; justify-content: center; gap: 12px;">
-    <a href="${primaryHref}" style="display: inline-block; background-color: #c5a880; color: #1e1412; padding: 12px 24px; font-family: ${SANS}; font-size: 11px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; text-decoration: none; border: 1px solid #c5a880;">${primaryLabel}</a>
-    <a href="${secondaryHref}" style="display: inline-block; background-color: transparent; color: #faf7f2; padding: 12px 24px; font-family: ${SANS}; font-size: 11px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; text-decoration: none; border: 1px solid rgba(197, 168, 128, 0.55);">${secondaryLabel}</a>
+    <a href="${primaryHref}" class="hok-fx-btn hok-fx-btn-solid" style="display: inline-block; background-color: #c5a880; color: #1e1412; padding: 12px 24px; font-family: ${SANS}; font-size: 11px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; text-decoration: none; border: 1px solid #c5a880;">${primaryLabel}</a>
+    <a href="${secondaryHref}" class="hok-fx-btn hok-fx-btn-outline" style="display: inline-block; background-color: transparent; color: #faf7f2; padding: 12px 24px; font-family: ${SANS}; font-size: 11px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; text-decoration: none; border: 1px solid rgba(197, 168, 128, 0.55);">${secondaryLabel}</a>
   </div>
 </div>`;
 
@@ -131,6 +146,423 @@ const featuredEditorialCard = (
   <a href="${ctaHref}" style="display: inline-block; font-family: ${SANS}; font-size: 11px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: #1e1412; text-decoration: none; border-bottom: 1px solid #c5a880; padding-bottom: 4px;">${ctaLabel}</a>
 </div>`;
 
+const PAGE_LINK_MAP: Record<string, { href: string; label: string }> = {
+  'shipping-policy': { href: '/shipping-policy', label: 'Shipping & Delivery Policy →' },
+  'care-policy': { href: '/care-policy', label: 'Care, Cleaning & Damage Policy →' },
+  'deposit-policy': { href: '/deposit', label: 'Deposit Policy →' },
+  'refund-policy': { href: '/refunds', label: 'Refund & Cancellation Policy →' },
+  refunds: { href: '/refunds', label: 'Refund & Cancellation Policy →' },
+  'seller-guidelines': { href: '/seller-guidelines', label: 'Seller Guidelines →' },
+  terms: { href: '/terms', label: 'Terms & Conditions →' },
+  'lister-terms': { href: '/terms', label: 'Listing Terms →' },
+  'designer-partners': { href: '/designer-partners', label: 'Designer Partners →' },
+};
+
+const formatPricingParagraphTokens = (raw: string): string => {
+  let html = escapeHtml(raw);
+  html = html.replace(/\[scrolls to In numbers\]/gi, '<a href="#numbers" class="hok-fx-arrow-link">See worked example →</a>');
+  html = html.replace(/\[opens answer ([a-z0-9-]+)\]/gi, (_, qId) => {
+    const cleanId = String(qId || '').trim();
+    return `<a href="#${cleanId}" class="hok-fx-arrow-link">See details →</a>`;
+  });
+  html = html.replace(/\[opens page ([a-z0-9-]+)\]/gi, (_, slugKey) => {
+    const cleanKey = String(slugKey || '').trim().toLowerCase();
+    const mapped = PAGE_LINK_MAP[cleanKey] || {
+      href: `/${cleanKey}`,
+      label: `${cleanKey.replace(/-/g, ' ')} →`,
+    };
+    return `<a href="${mapped.href}" class="hok-fx-arrow-link">${escapeHtml(mapped.label)}</a>`;
+  });
+  return html;
+};
+
+const formatPricingAnswerHtml = (rawText: string): string => {
+  let text = String(rawText || '').replace(/\r\n/g, '\n').trim();
+  if (!text) return '';
+
+  // Repair bracket tokens broken across line wraps like [opens page deposit-\n\npolicy]
+  text = text.replace(/\[[^\]]+\]/g, (token) =>
+    token.replace(/-\s*\n+\s*/g, '-').replace(/\s*\n+\s*/g, ' '),
+  );
+
+  const rawChunks = text.split(/\n\n+/).map((c) => c.trim()).filter(Boolean);
+  const mergedChunks: string[] = [];
+
+  for (const chunk of rawChunks) {
+    const isBullet = /^- /m.test(chunk) || chunk.startsWith('- ');
+    if (mergedChunks.length === 0) {
+      mergedChunks.push(chunk);
+      continue;
+    }
+    const prev = mergedChunks[mergedChunks.length - 1];
+    const prevIsBullet = /^- /m.test(prev) || prev.startsWith('- ');
+    const prevEndsTerminal = /[.!?:]$/.test(prev);
+    if (!isBullet && !prevIsBullet && !prevEndsTerminal) {
+      mergedChunks[mergedChunks.length - 1] = prev.endsWith('-')
+        ? `${prev}${chunk}`
+        : `${prev} ${chunk}`;
+    } else {
+      mergedChunks.push(chunk);
+    }
+  }
+
+  return mergedChunks
+    .map((chunk) => {
+      const lines = chunk.split('\n').map((l) => l.trim()).filter(Boolean);
+      const hasBullets = lines.some((l) => l.startsWith('- '));
+      if (!hasBullets) {
+        return `<p>${formatPricingParagraphTokens(lines.join(' '))}</p>`;
+      }
+      const out: string[] = [];
+      let listBuf: string[] = [];
+      const flushList = () => {
+        if (listBuf.length > 0) {
+          out.push(
+            `<ul>${listBuf.map((li) => `<li>${formatPricingParagraphTokens(li)}</li>`).join('')}</ul>`,
+          );
+          listBuf = [];
+        }
+      };
+      lines.forEach((line) => {
+        if (line.startsWith('- ')) {
+          listBuf.push(line.slice(2).trim());
+        } else {
+          flushList();
+          out.push(`<p>${formatPricingParagraphTokens(line)}</p>`);
+        }
+      });
+      flushList();
+      return out.join('');
+    })
+    .join('');
+};
+
+const SELLER_LINK_DEFS: Array<{ raw: string; label: string; href: string }> = [
+  {
+    raw: 'When your piece is sold [link: #q-not-as-described]',
+    label: 'When your piece is sold',
+    href: '#q-not-as-described',
+  },
+  {
+    raw: 'If something happens [link: #ch-protect]',
+    label: 'If something happens',
+    href: '#ch-protect',
+  },
+  {
+    raw: 'Care, Cleaning & Damage Policy [link: care-policy]',
+    label: 'Care, Cleaning & Damage Policy',
+    href: '/care-policy',
+  },
+  {
+    raw: 'Pricing & Fees [link: pricing-fees]',
+    label: 'Pricing & Fees',
+    href: '/pricing-fees',
+  },
+  {
+    raw: 'Designer Partners [link: designer-partners]',
+    label: 'Designer Partners',
+    href: '/designer-partners',
+  },
+  {
+    raw: 'Terms & Conditions [link: terms]',
+    label: 'Terms & Conditions',
+    href: '/terms',
+  },
+  {
+    raw: 'My Account [link: account]',
+    label: 'My Account',
+    href: '/profile',
+  },
+  {
+    raw: 'Lister Terms [link: lister-terms]',
+    label: 'Lister Terms',
+    href: '/terms#lister-terms',
+  },
+  {
+    raw: 'List Your Piece [link: list-your-piece]',
+    label: 'List Your Piece',
+    href: '/list-your-piece',
+  },
+];
+
+const formatSellerText = (raw: string): string => {
+  let out = escapeHtml(String(raw || ''));
+  const linkStyle =
+    'color: #9c7c45; border-bottom: 1px solid #e8d5b0; text-decoration: none; font-weight: 500;';
+
+  SELLER_LINK_DEFS.forEach((def) => {
+    const escapedRaw = escapeHtml(def.raw);
+    if (out.includes(escapedRaw)) {
+      out = out
+        .split(escapedRaw)
+        .join(`<a href="${def.href}" style="${linkStyle}">${escapeHtml(def.label)}</a>`);
+    }
+  });
+
+  out = out.replace(/\[link:\s*([^\]]+)\]/gi, (_, targetRaw) => {
+    const target = String(targetRaw || '').trim();
+    if (target.startsWith('#q-') || target.startsWith('#ch-')) {
+      return `<a href="${escapeHtml(target)}" style="${linkStyle}">See details</a>`;
+    }
+    const href = target.startsWith('/') ? target : `/${target}`;
+    return `<a href="${escapeHtml(href)}" style="${linkStyle}">${escapeHtml(target.replace(/-/g, ' '))}</a>`;
+  });
+
+  return out;
+};
+
+const formatSellerAnswerHtml = (body: any[]): string => {
+  if (!Array.isArray(body)) return '';
+  return body
+    .map((item) => {
+      if (item?.type === 'p') {
+        const text = formatSellerText(item.content || item.text || '');
+        return text ? `<p>${text}</p>` : '';
+      }
+      if (item?.type === 'ul' && Array.isArray(item.items)) {
+        const lis = item.items
+          .map((bullet: string) => `<li>${formatSellerText(bullet)}</li>`)
+          .join('');
+        return `<ul>${lis}</ul>`;
+      }
+      return '';
+    })
+    .filter(Boolean)
+    .join('');
+};
+
+function buildSellerGuidelinesTemplate(): EditorialPageTemplate {
+  const data = sellerGuidelinesDefaults as any;
+  const cfg = data.config || {};
+  const shield = data.protectionCard || {};
+  const closing = data.closingBand || {};
+  const twoWays = data.twoWays || {};
+  const fiveSteps = Array.isArray(data.fiveSteps) ? data.fiveSteps : [];
+  const careTrio = Array.isArray(data.careTrio) ? data.careTrio : [];
+  const chapters = Array.isArray(data.chapters) ? data.chapters : [];
+
+  const linkArrowSvg =
+    '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><polyline points="9 18 15 12 9 6" /></svg>';
+  const checkSvg =
+    '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="#C9A96E" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0; margin-top: 3px;"><polyline points="3 8.5 6.5 12 13 4" /></svg>';
+
+  const buildWayCardHtml = (card: any, badgeBg: string, badgeColor: string, badgeLabel: string) => {
+    const rows = Array.isArray(card?.rows) ? card.rows : [];
+    const rowsHtml = rows
+      .map(
+        (r: any) =>
+          `<div style="display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 10px; padding: 10px 0; border-top: 1px solid #F0EAE0;">
+            <div style="font-family: ${SANS}; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: #9C7C45; font-weight: 600;">${escapeHtml(r.label)}</div>
+            <div style="font-family: ${SANS}; font-size: 13.5px; line-height: 1.6; color: #3D3229;">${escapeHtml(r.desc)}</div>
+          </div>`,
+      )
+      .join('');
+    return `<div class="hok-fx-card" style="background-color: #FFFEFB; border: 1px solid #E8E0D4; border-top: 2px solid #C9A96E; padding: 24px 22px; box-sizing: border-box;">
+      <div style="display: inline-block; font-family: ${SANS}; font-size: 10px; letter-spacing: 0.18em; text-transform: uppercase; background-color: ${badgeBg}; color: ${badgeColor}; padding: 4px 10px; margin-bottom: 12px; font-weight: 600;">${escapeHtml(badgeLabel)}</div>
+      <h3 style="font-family: ${SERIF}; font-size: 26px; font-weight: 400; color: #1A1612; margin: 0 0 8px 0; line-height: 1.2;">${escapeHtml(card?.title || '')}</h3>
+      <p style="font-family: ${SANS}; font-size: 14px; font-weight: 300; line-height: 1.65; color: #6B5E50; margin: 0 0 14px 0;">${escapeHtml(card?.summary || '')}</p>
+      <div>${rowsHtml}</div>
+    </div>`;
+  };
+
+  const twoWaysHtml = `<div>
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); gap: 18px; align-items: stretch;">
+      ${buildWayCardHtml(twoWays.keep, '#F4EEE3', '#6E5327', twoWays.keep?.badge || 'Keep it with you')}
+      ${buildWayCardHtml(twoWays.send, '#1A1612', '#E8D5B0', twoWays.send?.badge || 'Send it to us')}
+    </div>
+  </div>`;
+
+  const fiveStepsHtml = `<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); gap: 14px;">
+    ${fiveSteps
+      .map((s: any) => {
+        const descHtml =
+          Number(s.step) === 1
+            ? `A few photographs and the details you know, through the <a href="/list-your-piece" style="color: #9C7C45; border-bottom: 1px solid #E8D5B0; text-decoration: none; font-weight: 500;">List Your Piece</a> form or on WhatsApp.`
+            : escapeHtml(s.desc || '');
+        return `<div class="hok-fx-card" style="background-color: #FFFEFB; border: 1px solid #E8E0D4; border-top: 2px solid #C9A96E; padding: 18px 16px; box-sizing: border-box;">
+          <div style="font-family: ${SERIF}; font-size: 26px; color: #C9A96E; font-weight: 400; line-height: 1; margin-bottom: 10px;">0${Number(s.step)}</div>
+          <h3 style="font-family: ${SERIF}; font-size: 20px; font-weight: 500; color: #1A1612; margin: 0 0 8px 0; line-height: 1.25;">${escapeHtml(s.title || '')}</h3>
+          <p style="font-family: ${SANS}; font-size: 13px; font-weight: 300; line-height: 1.65; color: #5A4F46; margin: 0;">${descHtml}</p>
+        </div>`;
+      })
+      .join('')}
+  </div>`;
+
+  const careTrioHtml = `<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 16px;">
+    ${careTrio
+      .map(
+        (m: any, idx: number) =>
+          `<div class="hok-fx-card" style="background-color: #FFFEFB; border: 1px solid #E8E0D4; border-top: 2px solid #C9A96E; padding: 20px 18px; box-sizing: border-box;">
+            <div style="font-family: ${SANS}; font-size: 10px; letter-spacing: 0.2em; text-transform: uppercase; color: #9C7C45; margin-bottom: 8px; font-weight: 600;">Stage 0${idx + 1}</div>
+            <h3 style="font-family: ${SERIF}; font-size: 22px; font-weight: 400; color: #1A1612; margin: 0 0 8px 0; line-height: 1.25;">${escapeHtml(m.title || '')}</h3>
+            <p style="font-family: ${SANS}; font-size: 13.5px; font-weight: 300; line-height: 1.65; color: #5A4F46; margin: 0;">${escapeHtml(m.desc || '')}</p>
+          </div>`,
+      )
+      .join('')}
+  </div>`;
+
+  const protectionCardHtml = `<div class="hok-fx-card" style="background-color: #FFFEFB; border: 1px solid #E8E0D4; border-top: 2px solid #C9A96E; padding: 28px 28px; box-sizing: border-box;">
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 22px; align-items: start;">
+      <div>
+        <div style="font-family: ${SANS}; font-size: 10px; letter-spacing: 0.24em; text-transform: uppercase; color: #9C7C45; margin-bottom: 8px; font-weight: 600;">Peace of Mind</div>
+        <h2 style="font-family: ${SERIF}; font-size: 30px; font-weight: 400; color: #1A1612; margin: 0 0 10px 0; line-height: 1.18;">${escapeHtml(shield.title || 'Your piece, protected')}</h2>
+        <p style="font-family: ${SANS}; font-size: 14px; font-weight: 300; line-height: 1.65; color: #5A4F46; margin: 0 0 16px 0;">${escapeHtml(shield.line || '')}</p>
+        <a href="#ch-protect" class="hok-fx-arrow-link" style="display: inline-block; font-family: ${SANS}; font-size: 12px; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: #9C7C45; text-decoration: none; border-bottom: 1px solid #E8D5B0; padding-bottom: 2px;">${escapeHtml(shield.link_text || 'How we protect your piece')} →</a>
+      </div>
+      <ul style="list-style: none; padding: 0; margin: 0; display: grid; gap: 10px;">
+        ${(Array.isArray(shield.points) ? shield.points : [])
+          .map(
+            (pt: string) =>
+              `<li style="display: flex; align-items: flex-start; gap: 10px; font-family: ${SANS}; font-size: 13.5px; line-height: 1.55; color: #3D3229;">${checkSvg}<span>${escapeHtml(pt)}</span></li>`,
+          )
+          .join('')}
+      </ul>
+    </div>
+  </div>`;
+
+  const chapterBlocks: DynamicPageBlock[] = [];
+  chapters.forEach((ch: any, idx: number) => {
+    const numStr = String(idx + 1).padStart(2, '0');
+    const barLabel = ch.barLabel || ch.title;
+    const faqItems = (Array.isArray(ch.questions) ? ch.questions : []).map((q: any) => ({
+      id: `q-${q.id}`,
+      question: q.title,
+      badgeText: q.tag || '',
+      badgeTone: (q.tagTone === 'yes' ? 'good' : q.tagTone === 'no' ? 'caution' : 'neutral') as
+        | 'neutral'
+        | 'good'
+        | 'caution',
+      answerHtml: formatSellerAnswerHtml(q.body),
+    }));
+
+    const featureHtml =
+      ch.feature === 'ways'
+        ? twoWaysHtml
+        : ch.feature === 'steps'
+        ? fiveStepsHtml
+        : ch.feature === 'trio'
+        ? careTrioHtml
+        : '';
+
+    if (featureHtml) {
+      chapterBlocks.push({
+        id: `ch-${ch.id}`,
+        type: 'rich',
+        side: 'all',
+        sectionNumber: numStr,
+        barLabel,
+        cardLabel: `${numStr} · ${barLabel} (Overview)`,
+        heading: ch.title,
+        subtitle: ch.intro || '',
+        animation: 'fade-up',
+        htmlContent: featureHtml,
+      });
+      chapterBlocks.push({
+        id: `ch-${ch.id}-qs`,
+        type: 'faq',
+        side: 'all',
+        cardLabel: `${numStr} · ${barLabel} (Q&As)`,
+        heading: '',
+        subtitle: '',
+        animation: 'fade-up',
+        items: faqItems,
+      });
+    } else {
+      chapterBlocks.push({
+        id: `ch-${ch.id}`,
+        type: 'faq',
+        side: 'all',
+        sectionNumber: numStr,
+        barLabel,
+        cardLabel: `${numStr} · ${barLabel}`,
+        heading: ch.title,
+        subtitle: ch.intro || '',
+        animation: 'fade-up',
+        items: faqItems,
+      });
+    }
+  });
+
+  const agreementLinks = (Array.isArray(closing.panel_links) ? closing.panel_links : [])
+    .map((lnk: any) => {
+      const href = lnk.href === '/terms#pricing-fees' ? '/pricing-fees' : lnk.href || '/terms';
+      return `<div style="border-bottom: 1px solid rgba(250, 247, 242, 0.14);">
+        <a href="${escapeHtml(href)}" class="hok-fx-arrow-link" style="display: flex; align-items: center; justify-content: space-between; padding: 12px 0; color: #E8D5B0; text-decoration: none; font-family: ${SANS}; font-size: 13.5px;">
+          <span>${escapeHtml(lnk.label || '')}</span>${linkArrowSvg}
+        </a>
+      </div>`;
+    })
+    .join('');
+
+  const closingHtml = `<div style="background-color: #1A1612; color: #FAF7F2; padding: 48px 32px; border: 1px solid #3A2923; box-sizing: border-box;">
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 32px; align-items: start;">
+      <div>
+        <div style="font-family: ${SANS}; font-size: 10px; letter-spacing: 0.28em; text-transform: uppercase; color: #C9A96E; margin-bottom: 12px;">Lister Concierge</div>
+        <h2 style="font-family: ${SERIF}; font-size: clamp(28px, 3.6vw, 40px); font-weight: 300; line-height: 1.14; color: #FAF7F2; margin: 0 0 14px 0;">${escapeHtml(closing.title || '')}</h2>
+        <p style="font-family: ${SANS}; font-size: 14px; font-weight: 300; line-height: 1.75; color: rgba(250, 247, 242, 0.78); margin: 0 0 22px 0;">${escapeHtml(closing.lead || '')}</p>
+        <div style="display: flex; flex-wrap: wrap; gap: 12px;">
+          <a href="${escapeHtml(closing.whatsapp_url || 'https://wa.me/919340139300')}" target="_blank" rel="noopener noreferrer" class="hok-fx-btn hok-fx-btn-solid" style="display: inline-block; background-color: #C9A96E; color: #1A1612; padding: 12px 22px; font-family: ${SANS}; font-size: 11px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; text-decoration: none; border: 1px solid #C9A96E;">Message us on WhatsApp</a>
+          <a href="${escapeHtml(closing.list_your_piece_url || '/list-your-piece')}" class="hok-fx-btn hok-fx-btn-outline" style="display: inline-block; background-color: transparent; color: #FAF7F2; padding: 12px 22px; font-family: ${SANS}; font-size: 11px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; text-decoration: none; border: 1px solid rgba(250, 247, 242, 0.35);">List your piece</a>
+        </div>
+      </div>
+      <div style="background-color: rgba(255, 254, 251, 0.04); border: 1px solid rgba(201, 169, 110, 0.25); padding: 24px 22px;">
+        <h3 style="font-family: ${SERIF}; font-size: 22px; font-weight: 400; color: #FAF7F2; margin: 0 0 10px 0;">${escapeHtml(closing.panel_title || '')}</h3>
+        <p style="font-family: ${SANS}; font-size: 13px; font-weight: 300; line-height: 1.7; color: rgba(250, 247, 242, 0.72); margin: 0 0 14px 0;">${escapeHtml(closing.panel_text || '')}</p>
+        <div>${agreementLinks}</div>
+      </div>
+    </div>
+  </div>`;
+
+  return {
+    eyebrow: cfg.eyebrow || 'Sell with Us',
+    title: cfg.h1 || 'Seller Guidelines',
+    subtitle: cfg.lead || '',
+    fullBleed: false,
+    enableAnimations: true,
+    showScrollProgress: true,
+    enableSearch: true,
+    searchPlaceholder: cfg.search_placeholder || 'Try payouts or damage',
+    popularLinks: [
+      { id: 'sg_pop_payout', label: 'payout', targetId: 'q-when-paid' },
+      { id: 'sg_pop_damage', label: 'damage', targetId: 'q-damaged' },
+      { id: 'sg_pop_takeback', label: 'take my piece back', targetId: 'q-take-back' },
+      { id: 'sg_pop_share', label: 'share', targetId: 'q-my-share' },
+    ],
+    enableSectionBar: true,
+    showFloatingWhatsApp: true,
+    style: {
+      bgColor: '#faf7f2',
+      textColor: '#1a1612',
+      accentColor: '#c9a96e',
+      headingFont: SERIF,
+      bodyFont: SANS,
+    },
+    blocks: [
+      {
+        id: 'sg-shield',
+        type: 'rich',
+        side: 'all',
+        cardLabel: 'Your piece, protected',
+        heading: '',
+        subtitle: '',
+        animation: 'fade-up',
+        htmlContent: protectionCardHtml,
+      },
+      ...chapterBlocks,
+      {
+        id: 'sg-close',
+        type: 'rich',
+        side: 'all',
+        cardLabel: 'Closing CTA & Agreement',
+        heading: '',
+        subtitle: '',
+        animation: 'fade-up',
+        htmlContent: closingHtml,
+      },
+    ],
+  };
+}
+
 export function getEditorialTemplateForPage(
   rawSlug: string,
   pageTitle: string,
@@ -145,12 +577,383 @@ export function getEditorialTemplateForPage(
     bodyFont: SANS,
   };
 
+  if (slug === 'seller-guidelines' || slug === 'seller' || slug === 'seller-faq') {
+    return buildSellerGuidelinesTemplate();
+  }
+
+  if (slug === 'pricing-fees' || slug === 'pricing' || slug === 'pricing-policy') {
+    const paySections = (pricingQaDefaults as any[]).filter((s) => s.side === 'pay');
+    const earnSections = (pricingQaDefaults as any[]).filter((s) => s.side === 'earn');
+
+    const mapPricingSectionBlock = (sec: any): DynamicPageBlock => ({
+      id: sec.id,
+      type: 'faq',
+      side: sec.side,
+      sectionNumber: sec.number,
+      barLabel: sec.title,
+      cardLabel: `${sec.number} · ${sec.title} (${sec.side === 'pay' ? 'Pay' : 'Earn'})`,
+      heading: sec.title,
+      subtitle: sec.summary || '',
+      animation: 'fade-up',
+      items: (sec.questions || []).map((q: any) => ({
+        id: q.id,
+        question: q.question,
+        badgeText: q.tagText || '',
+        badgeTone: (q.tagTone as 'neutral' | 'good' | 'caution') || 'neutral',
+        answerHtml: formatPricingAnswerHtml(q.answerText || ''),
+      })),
+    });
+
+    return {
+      eyebrow: 'CLEAR FROM THE START',
+      title: 'Pricing & fees',
+      heroItalicWord: 'fees',
+      subtitle:
+        'Every price, every charge and every share, explained plainly for renting, buying and listing with us, so that nothing ever comes as a surprise.',
+      fullBleed: false,
+      enableAnimations: true,
+      showScrollProgress: true,
+      enableSearch: true,
+      searchPlaceholder: 'Search a price, a fee, a deposit or your share...',
+      popularLinks: [
+        { id: 'pop_r_price', label: 'How is a rental priced?', targetId: 'r-price', side: 'pay' },
+        { id: 'pop_c_free', label: 'When is delivery free?', targetId: 'c-free', side: 'pay' },
+        { id: 'pop_x_late', label: 'What does a late return cost?', targetId: 'x-late', side: 'pay' },
+        { id: 'pop_e_how', label: 'How is my share decided?', targetId: 'e-how', side: 'earn' },
+      ],
+      enableSectionBar: true,
+      showFloatingWhatsApp: true,
+      sides: [
+        { id: 'pay', eyebrow: 'Renting or buying', title: 'What you pay', shortLabel: 'You pay' },
+        { id: 'earn', eyebrow: 'Listing your pieces', title: 'What you earn', shortLabel: 'You earn' },
+      ],
+      style: {
+        bgColor: '#FAF7F2',
+        textColor: '#1A1612',
+        accentColor: '#C9A96E',
+        headingFont: SERIF,
+        bodyFont: SANS,
+      },
+      blocks: [
+        {
+          id: 'ledger',
+          type: 'table',
+          side: 'pay',
+          isLedgerCard: true,
+          cardLabel: 'Price Ledger — What You Pay (Clickable)',
+          heading: 'Every charge, at a glance',
+          subtitle: 'Each piece shows its own prices before you book or buy.',
+          columnsCount: 3,
+          col1Header: 'Renting',
+          col2Header: 'Buying preloved',
+          animation: 'fade-up',
+          footText: 'No convenience fee, no platform fee, and nothing extra for paying by card or UPI.',
+          footLinkText: 'Every way to pay',
+          footLinkTarget: '#y-ways',
+          rows: [
+            {
+              id: 'pay_row_piece',
+              label: 'The piece',
+              col1Title: 'One price for 3 days',
+              col1Note: 'Your standard rental window: it arrives the day before your celebration and goes back the day after.',
+              col1TargetId: 'r-price',
+              col2Title: 'The price shown',
+              col2Note: 'Or the offer we accept from you.',
+              col2TargetId: 'p-price',
+            },
+            {
+              id: 'pay_row_extra',
+              label: 'Extra days',
+              col1Title: 'The daily rate, per day',
+              col1Note: 'Shown on every piece. Add days when you book, or keep it longer if it is free.',
+              col1TargetId: 'r-extra',
+              col2Title: 'Not applicable',
+              col2Note: '',
+              col2IsNa: true,
+            },
+            {
+              id: 'pay_row_gst',
+              label: 'GST',
+              col1Title: '18% on the rental fee',
+              col1Note: 'Added at checkout, and shown before you pay.',
+              col1TargetId: 'r-gst',
+              col2Title: '5% on the price',
+              col2Note: 'Added at checkout, and shown before you pay.',
+              col2TargetId: 'p-price',
+            },
+            {
+              id: 'pay_row_deposit',
+              label: 'Deposit',
+              col1Title: 'Refundable, set for each piece',
+              col1Note: 'Shown before you book and paid separately. It carries no GST.',
+              col1TargetId: 'd-what',
+              col2Title: 'None',
+              col2Note: '',
+              col2IsNa: true,
+            },
+            {
+              id: 'pay_row_delivery',
+              label: 'Delivery in India',
+              col1Title: 'Free from ₹5,000',
+              col1Note: 'Covering both journeys. On smaller orders, quoted at checkout.',
+              col1TargetId: 'c-free',
+              col2Title: 'Free from ₹5,000',
+              col2Note: 'On smaller orders, quoted at checkout.',
+              col2TargetId: 'c-free',
+            },
+            {
+              id: 'pay_row_faster',
+              label: 'Faster delivery',
+              col1Title: 'Quoted before you pay',
+              col1Note: 'Express, or the same day within Indore.',
+              col1TargetId: 'c-express',
+              col2Title: 'Quoted before you pay',
+              col2Note: 'Express, the same day within Indore, or anywhere in the world.',
+              col2TargetId: 'c-intl',
+            },
+            {
+              id: 'pay_row_cleaning',
+              label: 'Cleaning and care',
+              col1Title: 'Always included',
+              col1Note: 'Professional cleaning before and after every rental.',
+              col1TargetId: 'r-included',
+              col2Title: 'Always included',
+              col2Note: 'Checked and pressed, and professionally cleaned if it has been worn.',
+              col2TargetId: 'p-included',
+            },
+            {
+              id: 'pay_row_cancel',
+              label: 'Changing your mind',
+              col1Title: 'Free until 7 days before it starts',
+              col1Note: 'With everything refunded. Closer to your dates, see what applies.',
+              col1TargetId: 'k-rent-early',
+              col2Title: 'Free until it is dispatched',
+              col2Note: 'Then a final sale, unless it is not as described.',
+              col2TargetId: 'k-pre',
+            },
+          ],
+        },
+        {
+          id: 'ledger-earn',
+          type: 'table',
+          side: 'earn',
+          isLedgerCard: true,
+          cardLabel: 'Earning Ledger — What You Earn (Clickable)',
+          heading: 'Your earnings, at a glance',
+          subtitle: 'Every share is agreed with you, piece by piece.',
+          columnsCount: 2,
+          col1Header: 'Details & Earnings',
+          animation: 'fade-up',
+          footText: "Your share and your prices are confirmed in your piece's Listing Terms before it goes live, as our",
+          footLinkText: 'Seller Guidelines',
+          footLinkTarget: '/seller-guidelines',
+          rows: [
+            {
+              id: 'earn_row_share',
+              label: 'Your share',
+              col1Title: 'Set for each piece',
+              col1Note: 'By its value and the work it takes to rent or sell it, so that you recover a meaningful part of what you invested.',
+              col1TargetId: 'e-how',
+            },
+            {
+              id: 'earn_row_never',
+              label: 'Never part of it',
+              col1Title: 'GST, deposits and delivery',
+              col1Note: 'And our promo codes never reduce your share.',
+              col1TargetId: 'e-on',
+            },
+            {
+              id: 'earn_row_listing',
+              label: 'Listing your piece',
+              col1Title: 'Free',
+              col1Note: 'Collection, photography, cleaning and every delivery to renters and buyers are on us.',
+              col1TargetId: 'e-free',
+            },
+            {
+              id: 'earn_row_paid',
+              label: 'When you are paid',
+              col1Title: 'Within 3 working days',
+              col1Note: 'Once a rental is back with us and inspected, or once a buyer has received the piece.',
+              col1TargetId: 'e-when',
+            },
+            {
+              id: 'earn_row_where',
+              label: 'Where it goes',
+              col1Title: 'Your own account',
+              col1Note: 'A bank account or UPI ID in your name, with a statement for every payout.',
+              col1TargetId: 'e-where',
+            },
+            {
+              id: 'earn_row_costs',
+              label: 'Costs that can be yours',
+              col1Title: 'Only four, each agreed first',
+              col1Note: 'A repair to make it ready, an early return, a missed collection, or delivery when you borrow it back.',
+              col1TargetId: 'e-costs',
+            },
+          ],
+        },
+        {
+          id: 'intro-pay',
+          type: 'rich',
+          side: 'pay',
+          cardLabel: 'Perspective Intro — What You Pay',
+          heading: '',
+          subtitle: '',
+          animation: 'fade-in',
+          htmlContent: `<div style="max-width: 720px; margin: 12px auto 0; text-align: center;">
+  <p style="font-family: ${SERIF}; font-style: italic; font-size: 20px; line-height: 1.65; color: #5A4F46; margin: 0;">Every rental is priced for its window, and every preloved piece at the price agreed with its owner. GST is added at checkout, standard delivery is free on every order of ₹5,000 or more, and a deposit is simply held in safekeeping until your piece is home with us.</p>
+</div>`,
+        },
+        {
+          id: 'intro-earn',
+          type: 'rich',
+          side: 'earn',
+          cardLabel: 'Perspective Intro — What You Earn',
+          heading: '',
+          subtitle: '',
+          animation: 'fade-in',
+          htmlContent: `<div style="max-width: 720px; margin: 12px auto 0; text-align: center;">
+  <p style="font-family: ${SERIF}; font-style: italic; font-size: 20px; line-height: 1.65; color: #5A4F46; margin: 0;">When your piece is rented or sold, you receive a share of what it earns, agreed with you for that piece before it goes live, so that you recover a meaningful part of what you invested in it. Listing is free, and your earnings reach your own account within 3 working days.</p>
+</div>`,
+        },
+        {
+          id: 'numbers',
+          type: 'calculator',
+          side: 'pay',
+          barLabel: 'In numbers',
+          cardLabel: 'In Numbers — Interactive Calculator',
+          heading: 'Your order, in numbers',
+          subtitle: 'One rental and one preloved piece, added up line by line. Every piece shows its own prices before you book or buy.',
+          animation: 'fade-up',
+          calculator: {
+            rentalTabLabel: 'A rental',
+            rentalLead:
+              'A bridal lehenga priced at ₹18,000 for its standard window of 3 days, with a daily rate of ₹3,500 and a deposit of ₹20,000.',
+            rentalWindowPrice: 18000,
+            rentalDailyRate: 3500,
+            rentalGstPct: 18,
+            rentalDepositAmount: 20000,
+            rentalNote:
+              'If it comes back after its Return Date, each late day costs ₹3,500 plus GST, exactly like an extra day.',
+            rentalDepositNote:
+              'Returned within 3 to 5 business days of inspection, to the account it came from.',
+            prelovedTabLabel: 'A preloved piece',
+            prelovedLead:
+              'A designer saree listed at ₹60,000, on which an offer of ₹54,000 has been accepted.',
+            prelovedListPrice: 60000,
+            prelovedOfferPrice: 54000,
+            prelovedGstPct: 5,
+            prelovedNote: 'No deposit, and nothing more to pay once it is yours.',
+          },
+        },
+        ...paySections.map(mapPricingSectionBlock),
+        ...earnSections.map(mapPricingSectionBlock),
+        {
+          id: 'way-across-pay',
+          type: 'rich',
+          side: 'pay',
+          cardLabel: 'Perspective Switch — See What You Earn',
+          heading: '',
+          subtitle: '',
+          animation: 'fade-up',
+          htmlContent: `<div style="border-top: 1px solid #E8E0D4; border-bottom: 1px solid #E8E0D4; padding: 30px 12px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px;">
+  <p style="font-family: ${SERIF}; font-size: 24px; color: #1A1612; margin: 0;">Listing a piece of your own?</p>
+  <a href="#switch-side:earn" class="hok-fx-arrow-link" style="font-family: ${SANS}; font-size: 12px; font-weight: 500; letter-spacing: 0.14em; text-transform: uppercase; color: #1A1612; text-decoration: none; border-bottom: 1px solid #C9A96E; padding-bottom: 3px;">See what you earn →</a>
+</div>`,
+        },
+        {
+          id: 'way-across-earn',
+          type: 'rich',
+          side: 'earn',
+          cardLabel: 'Perspective Switch — See What You Pay',
+          heading: '',
+          subtitle: '',
+          animation: 'fade-up',
+          htmlContent: `<div style="border-top: 1px solid #E8E0D4; border-bottom: 1px solid #E8E0D4; padding: 30px 12px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px;">
+  <p style="font-family: ${SERIF}; font-size: 24px; color: #1A1612; margin: 0;">Renting or buying with us?</p>
+  <a href="#switch-side:pay" class="hok-fx-arrow-link" style="font-family: ${SANS}; font-size: 12px; font-weight: 500; letter-spacing: 0.14em; text-transform: uppercase; color: #1A1612; text-decoration: none; border-bottom: 1px solid #C9A96E; padding-bottom: 3px;">See what you pay →</a>
+</div>`,
+        },
+        {
+          id: 'related-policies',
+          type: 'rich',
+          side: 'all',
+          cardLabel: 'Related Policies & Print PDF',
+          heading: '',
+          subtitle: '',
+          animation: 'fade-up',
+          htmlContent: `<div style="padding: 8px 0;">
+  <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding-bottom: 18px; border-bottom: 1px solid #E8E0D4;">
+    <span style="font-family: ${SANS}; font-size: 10px; font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase; color: #9C7C45;">Related policies</span>
+    <a href="/refunds" class="hok-fx-arrow-link" style="font-family: ${SANS}; font-size: 12.5px; color: #1A1612; text-decoration: none; border-bottom: 1px solid #E8D5B0;">Refund &amp; Cancellation Policy</a>
+    <a href="/deposit" class="hok-fx-arrow-link" style="font-family: ${SANS}; font-size: 12.5px; color: #1A1612; text-decoration: none; border-bottom: 1px solid #E8D5B0;">Deposit Policy</a>
+    <a href="/shipping-policy" class="hok-fx-arrow-link" style="font-family: ${SANS}; font-size: 12.5px; color: #1A1612; text-decoration: none; border-bottom: 1px solid #E8D5B0;">Shipping &amp; Delivery Policy</a>
+    <a href="/care-policy" class="hok-fx-arrow-link" style="font-family: ${SANS}; font-size: 12.5px; color: #1A1612; text-decoration: none; border-bottom: 1px solid #E8D5B0;">Care, Cleaning &amp; Damage Policy</a>
+    <a href="/seller-guidelines" class="hok-fx-arrow-link" style="font-family: ${SANS}; font-size: 12.5px; color: #1A1612; text-decoration: none; border-bottom: 1px solid #E8D5B0;">Seller Guidelines</a>
+    <a href="/terms" class="hok-fx-arrow-link" style="font-family: ${SANS}; font-size: 12.5px; color: #1A1612; text-decoration: none; border-bottom: 1px solid #E8D5B0;">Terms &amp; Conditions</a>
+    <a href="/faqs" class="hok-fx-arrow-link" style="font-family: ${SANS}; font-size: 12.5px; color: #1A1612; text-decoration: none; border-bottom: 1px solid #E8D5B0;">Help &amp; FAQs</a>
+  </div>
+  <p style="font-family: ${SANS}; font-size: 12.5px; font-weight: 300; line-height: 1.75; color: #5A4F46; margin: 14px 0 0 0;">This page explains our prices, charges and shares in plain words. Where it ever differs from our Terms &amp; Conditions, the Terms apply. Last reviewed 11 October 2026. <a href="#action:print" class="hok-fx-arrow-link" style="color: #1A1612; text-decoration: none; border-bottom: 1px solid #C9A96E; font-weight: 500; margin-left: 6px;">Print or save as PDF</a></p>
+</div>`,
+        },
+        {
+          id: 'closing-band',
+          type: 'rich',
+          side: 'all',
+          cardLabel: 'Closing Concierge Band',
+          heading: '',
+          subtitle: '',
+          animation: 'fade-up',
+          htmlContent: `<div style="background-color: #1A1612; color: #FAF7F2; padding: 56px 36px; border: 1px solid #3A2923; box-sizing: border-box;">
+  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 40px; align-items: start;">
+    <div>
+      <div style="font-family: ${SANS}; font-size: 10px; letter-spacing: 0.28em; text-transform: uppercase; color: #C9A96E; margin-bottom: 14px;">We are here for you</div>
+      <h2 style="font-family: ${SERIF}; font-size: clamp(30px, 3.8vw, 44px); font-weight: 300; line-height: 1.1; color: #FAF7F2; margin: 0 0 18px 0;">A question about a <em style="font-style: italic; color: #C9A96E;">price?</em></h2>
+      <p style="font-family: ${SANS}; font-size: 14px; font-weight: 300; line-height: 1.8; color: rgba(250, 247, 242, 0.78); margin: 0 0 18px 0;">Every piece has its own story, and its own prices. If you would like the exact figures for a piece, help planning a rental around your celebrations, or a word about listing with us, message us. We would much rather help you directly, and nothing is too small to ask.</p>
+      <p style="font-family: ${SERIF}; font-style: italic; font-size: 17px; color: #E8D5B0; margin: 0 0 24px 0;">With love, the House of Kaira team</p>
+      <div style="display: flex; flex-wrap: wrap; gap: 12px;">
+        <a href="https://wa.me/919301980041?text=Hello%20House%20of%20Kaira%2C%20I%20have%20a%20question%20about%20pricing." target="_blank" rel="noopener noreferrer" class="hok-fx-btn hok-fx-btn-solid" style="display: inline-block; background-color: #C9A96E; color: #1A1612; padding: 13px 22px; font-family: ${SANS}; font-size: 11px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; text-decoration: none; border: 1px solid #C9A96E;">Message us on WhatsApp</a>
+        <a href="mailto:concierge@houseofkaira.com?subject=A%20question%20about%20pricing" class="hok-fx-btn hok-fx-btn-outline" style="display: inline-block; background-color: transparent; color: #FAF7F2; padding: 13px 22px; font-family: ${SANS}; font-size: 11px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; text-decoration: none; border: 1px solid rgba(250, 247, 242, 0.35);">Write to us</a>
+      </div>
+    </div>
+    <div style="border-top: 1px solid rgba(250, 247, 242, 0.14);">
+      <div style="padding: 18px 0; border-bottom: 1px solid rgba(250, 247, 242, 0.14); display: flex; justify-content: space-between; align-items: flex-start; gap: 16px;">
+        <div>
+          <div style="font-family: ${SERIF}; font-size: 19px; color: #FAF7F2;">WhatsApp</div>
+          <div style="font-family: ${SANS}; font-size: 12.5px; font-weight: 300; color: rgba(250, 247, 242, 0.68); margin-top: 4px; line-height: 1.6;">The fastest way to reach us. Seven days a week, 10 AM to 8 PM IST, with replies usually within 2 hours.</div>
+        </div>
+        <a href="https://wa.me/919301980041?text=Hello%20House%20of%20Kaira%2C%20I%20have%20a%20question%20about%20pricing." target="_blank" rel="noopener noreferrer" class="hok-fx-arrow-link" style="font-family: ${SANS}; font-size: 11px; color: #E8D5B0; text-decoration: none; border-bottom: 1px solid rgba(232, 213, 176, 0.45); white-space: nowrap;">Start a chat</a>
+      </div>
+      <div style="padding: 18px 0; border-bottom: 1px solid rgba(250, 247, 242, 0.14); display: flex; justify-content: space-between; align-items: flex-start; gap: 16px;">
+        <div>
+          <div style="font-family: ${SERIF}; font-size: 19px; color: #FAF7F2;">Email</div>
+          <div style="font-family: ${SANS}; font-size: 12.5px; font-weight: 300; color: rgba(250, 247, 242, 0.68); margin-top: 4px; line-height: 1.6;">concierge@houseofkaira.com. Best for anything you would like in writing, such as an invoice or a payout statement.</div>
+        </div>
+        <a href="mailto:concierge@houseofkaira.com?subject=A%20question%20about%20pricing" class="hok-fx-arrow-link" style="font-family: ${SANS}; font-size: 11px; color: #E8D5B0; text-decoration: none; border-bottom: 1px solid rgba(232, 213, 176, 0.45); white-space: nowrap;">Send an email</a>
+      </div>
+      <div style="padding: 18px 0; border-bottom: 1px solid rgba(250, 247, 242, 0.14); display: flex; justify-content: space-between; align-items: flex-start; gap: 16px;">
+        <div>
+          <div style="font-family: ${SERIF}; font-size: 19px; color: #FAF7F2;">Every order and payout, in one place</div>
+          <div style="font-family: ${SANS}; font-size: 12.5px; font-weight: 300; color: rgba(250, 247, 242, 0.68); margin-top: 4px; line-height: 1.6;">Your bookings, receipts, deposits and payouts, in My Account.</div>
+        </div>
+        <a href="/profile" class="hok-fx-arrow-link" style="font-family: ${SANS}; font-size: 11px; color: #E8D5B0; text-decoration: none; border-bottom: 1px solid rgba(232, 213, 176, 0.45); white-space: nowrap;">Go to my account</a>
+      </div>
+    </div>
+  </div>
+</div>`,
+        },
+      ],
+    };
+  }
+
   if (slug === 'about' || slug === 'about-us') {
     return {
       eyebrow: '',
       title: '',
       subtitle: '',
       fullBleed: true,
+      enableAnimations: true,
+      showScrollProgress: true,
       style: {
         bgColor: '#fffefb',
         textColor: '#1a1612',
@@ -165,9 +968,10 @@ export function getEditorialTemplateForPage(
           cardLabel: '01 · Hero — The House, in Motion',
           heading: '',
           subtitle: '',
-          htmlContent: `<div style="background-color: #241d17; background-image: radial-gradient(circle at 50% 30%, rgba(201, 169, 110, 0.09) 0%, transparent 60%), linear-gradient(135deg, #211b15 0%, #342a21 48%, #241e18 100%); color: #fffffb; min-height: min(88vh, 800px); display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 80px 32px; text-align: center; border-bottom: 1px solid rgba(201, 169, 110, 0.35); box-sizing: border-box;">
+          animation: 'fade-in',
+          htmlContent: `<div class="hok-fx-hero" style="background-color: #241d17; background-image: radial-gradient(circle at 50% 30%, rgba(201, 169, 110, 0.09) 0%, transparent 60%), linear-gradient(135deg, #211b15 0%, #342a21 48%, #241e18 100%); color: #fffffb; min-height: min(88vh, 800px); display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 80px 32px; text-align: center; border-bottom: 1px solid rgba(201, 169, 110, 0.35); box-sizing: border-box;">
   <div style="width: 100%; max-width: 720px; margin: 0 auto;">
-    <div style="display: inline-block; font-family: ${SANS}; font-size: 10px; letter-spacing: 0.28em; text-transform: uppercase; color: rgba(201, 169, 110, 0.72); border: 1px solid rgba(201, 169, 110, 0.22); padding: 6px 16px; border-radius: 2px; margin-bottom: 24px;">Coming Soon</div>
+    <div class="hok-fx-hero-badge" style="display: inline-block; font-family: ${SANS}; font-size: 10px; letter-spacing: 0.28em; text-transform: uppercase; color: rgba(201, 169, 110, 0.72); border: 1px solid rgba(201, 169, 110, 0.22); padding: 6px 16px; border-radius: 2px; margin-bottom: 24px;">Coming Soon</div>
     <h1 style="font-family: ${SERIF}; font-weight: 400; font-size: clamp(44px, 7.2vw, 84px); line-height: 1.05; letter-spacing: -0.01em; color: #fffffb; margin: 0 0 22px 0;">The House, <br /><em style="font-style: italic; color: #c9a96e;">in Motion</em></h1>
     <p style="font-family: ${SANS}; font-size: 16px; font-weight: 300; line-height: 1.85; color: rgba(255, 255, 255, 0.62); max-width: 520px; margin: 0 auto 24px auto;">Our brand film is currently in production.<br />A story of cherished beauty, renewed purpose,<br />and garments that deserve more than one life.</p>
     <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 24px; width: 100%; max-width: 620px; margin: 16px auto 12px auto; padding-top: 22px; border-top: 1px solid rgba(201, 169, 110, 0.2); text-align: center;">
@@ -186,7 +990,7 @@ export function getEditorialTemplateForPage(
     </div>
     <div style="width: 60px; height: 1px; background-image: linear-gradient(90deg, transparent, rgba(201, 169, 110, 0.55), transparent); margin: 22px auto 14px auto;"></div>
     <div style="font-family: ${SANS}; font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; color: rgba(255, 255, 255, 0.38);">Brand Film — Coming Soon</div>
-    <div style="margin-top: 10px;"><a href="#about-the-name" style="font-family: ${SANS}; font-size: 11px; font-style: italic; color: rgba(255, 255, 255, 0.48); text-decoration: none;">Scroll to read the story ↓</a></div>
+    <div style="margin-top: 10px;"><a href="#about-the-name" class="hok-fx-scroll-cue" style="font-family: ${SANS}; font-size: 11px; font-style: italic; color: rgba(255, 255, 255, 0.48); text-decoration: none;">Scroll to read the story ↓</a></div>
   </div>
 </div>`,
         },
@@ -197,6 +1001,7 @@ export function getEditorialTemplateForPage(
           heading: '',
           subtitle: '',
           tabStyle: 'letters',
+          animation: 'fade-up',
           introHtml: `<div style="text-align: center; max-width: 680px; margin: 0 auto;">
   <div style="display: flex; align-items: center; justify-content: center; gap: 14px; margin-bottom: 16px;">
     <span style="display: inline-block; width: 40px; height: 1px; background-color: #c9a96e;"></span>
@@ -273,6 +1078,7 @@ export function getEditorialTemplateForPage(
           cardLabel: '03 · Manifesto',
           heading: '',
           subtitle: '',
+          animation: 'fade-up',
           htmlContent: `<div style="background-color: #faf7f2; color: #1a1612; padding: 112px 32px; text-align: center; box-sizing: border-box;">
   <div style="font-family: ${SERIF}; font-size: 84px; line-height: 1; color: #e8d5b0; margin-bottom: 4px;">"</div>
   <blockquote style="font-family: ${SERIF}; font-style: italic; font-weight: 400; font-size: clamp(28px, 3.8vw, 44px); line-height: 1.35; color: #1a1612; max-width: 880px; margin: 0 auto; padding: 0; border-left: none;">Every garment deserves a second standing ovation.</blockquote>
@@ -285,6 +1091,7 @@ export function getEditorialTemplateForPage(
           cardLabel: '04 · What We Believe — Philosophy',
           heading: '',
           subtitle: '',
+          animation: 'fade-up',
           htmlContent: `<div style="background-color: #1a1612; color: #fffefb; padding: 112px 32px; box-sizing: border-box;">
   <div style="text-align: center; max-width: 640px; margin: 0 auto 64px auto;">
     <div style="display: flex; align-items: center; justify-content: center; gap: 14px; margin-bottom: 16px;">
@@ -295,30 +1102,30 @@ export function getEditorialTemplateForPage(
     <h2 style="font-family: ${SERIF}; font-size: clamp(32px, 4vw, 48px); font-weight: 400; line-height: 1.15; color: #fffefb; margin: 0;">Four ideas we will <em style="font-style: italic; color: #e8d5b0;">never</em> compromise on</h2>
   </div>
   <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1px; background-color: rgba(255, 255, 255, 0.08); max-width: 1180px; margin: 0 auto;">
-    <div style="background-color: #1a1612; padding: 40px 28px;">
+    <div class="hok-fx-dark-card" style="background-color: #1a1612; padding: 40px 28px;">
       <div style="margin-bottom: 24px;">
-        <svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="#c9a96e" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L14.4 9.2H22L16 13.6L18.3 20.7L12 16.3L5.7 20.7L8 13.6L2 9.2H9.6L12 2Z" /></svg>
+        <svg class="hok-fx-philosophy-icon" viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="#c9a96e" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L14.4 9.2H22L16 13.6L18.3 20.7L12 16.3L5.7 20.7L8 13.6L2 9.2H9.6L12 2Z" /></svg>
       </div>
       <h3 style="font-family: ${SERIF}; font-size: 21px; font-weight: 400; line-height: 1.3; color: #fffefb; margin: 0 0 14px 0;">Celebration, <em style="font-style: italic; color: #e8d5b0;">not ownership</em></h3>
       <p style="font-family: ${SANS}; font-size: 13.5px; font-weight: 300; line-height: 1.8; color: #b8aa9a; margin: 0;">You don't need to own a moment to live it fully. Wear the showstopper for the night it was made for, then let it move on to someone else's celebration.</p>
     </div>
-    <div style="background-color: #1a1612; padding: 40px 28px;">
+    <div class="hok-fx-dark-card" style="background-color: #1a1612; padding: 40px 28px;">
       <div style="margin-bottom: 24px;">
-        <svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="#c9a96e" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5V6A2 2 0 0 1 6 4H18A2 2 0 0 1 20 6V19.5" /><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20" /><path d="M9 7H15" /><path d="M9 11H15" /></svg>
+        <svg class="hok-fx-philosophy-icon" viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="#c9a96e" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5V6A2 2 0 0 1 6 4H18A2 2 0 0 1 20 6V19.5" /><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20" /><path d="M9 7H15" /><path d="M9 11H15" /></svg>
       </div>
       <h3 style="font-family: ${SERIF}; font-size: 21px; font-weight: 400; line-height: 1.3; color: #fffefb; margin: 0 0 14px 0;">Curation, <em style="font-style: italic; color: #e8d5b0;">not catalogue</em></h3>
       <p style="font-family: ${SANS}; font-size: 13.5px; font-weight: 300; line-height: 1.8; color: #b8aa9a; margin: 0;">Every piece is chosen, not just accepted. If it doesn't meet our standard of craft and condition, it doesn't make it onto House of Kaira — no exceptions.</p>
     </div>
-    <div style="background-color: #1a1612; padding: 40px 28px;">
+    <div class="hok-fx-dark-card" style="background-color: #1a1612; padding: 40px 28px;">
       <div style="margin-bottom: 24px;">
-        <svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="#c9a96e" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12A9 9 0 1 0 5.6 5.7" /><path d="M3 4.5V9H7.5" /></svg>
+        <svg class="hok-fx-philosophy-icon" viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="#c9a96e" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12A9 9 0 1 0 5.6 5.7" /><path d="M3 4.5V9H7.5" /></svg>
       </div>
       <h3 style="font-family: ${SERIF}; font-size: 21px; font-weight: 400; line-height: 1.3; color: #fffefb; margin: 0 0 14px 0;">Turnaround, <em style="font-style: italic; color: #e8d5b0;">not warehouse</em></h3>
       <p style="font-family: ${SANS}; font-size: 13.5px; font-weight: 300; line-height: 1.8; color: #b8aa9a; margin: 0;">Pieces belong on women at celebrations, not resting in dark boxes. Fast dispatch, fast cleaning, and pieces back on the rack within 48 hours.</p>
     </div>
-    <div style="background-color: #1a1612; padding: 40px 28px;">
+    <div class="hok-fx-dark-card" style="background-color: #1a1612; padding: 40px 28px;">
       <div style="margin-bottom: 24px;">
-        <svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="#c9a96e" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2" /><path d="M3.5 19C3.5 16 6 13.8 9 13.8S14.5 16 14.5 19" /><circle cx="18" cy="9" r="2.4" /><path d="M15.8 13.6C18.1 16 17.9 17.8 20 18.2" /></svg>
+        <svg class="hok-fx-philosophy-icon" viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="#c9a96e" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2" /><path d="M3.5 19C3.5 16 6 13.8 9 13.8S14.5 16 14.5 19" /><circle cx="18" cy="9" r="2.4" /><path d="M15.8 13.6C18.1 16 17.9 17.8 20 18.2" /></svg>
       </div>
       <h3 style="font-family: ${SERIF}; font-size: 21px; font-weight: 400; line-height: 1.3; color: #fffefb; margin: 0 0 14px 0;">Care, <em style="font-style: italic; color: #e8d5b0;">first always</em></h3>
       <p style="font-family: ${SANS}; font-size: 13.5px; font-weight: 300; line-height: 1.8; color: #b8aa9a; margin: 0;">A lehenga returns from a wedding with memories, and sometimes turmeric. Our Indore atelier treats every fabric with museum grade attention before it departs again.</p>
@@ -333,6 +1140,7 @@ export function getEditorialTemplateForPage(
           heading: '',
           subtitle: '',
           tabStyle: 'pill',
+          animation: 'fade-up',
           introHtml: `<div style="text-align: center; max-width: 640px; margin: 0 auto;">
   <div style="display: flex; align-items: center; justify-content: center; gap: 14px; margin-bottom: 16px;">
     <span style="display: inline-block; width: 40px; height: 1px; background-color: #c9a96e;"></span>
@@ -349,7 +1157,7 @@ export function getEditorialTemplateForPage(
               contentHtml: `<div style="max-width: 760px; margin: 0 auto; text-align: center; padding: 20px 16px 8px;">
   <p style="font-family: ${SERIF}; font-style: italic; font-size: 24px; color: #b85c38; margin: 0 0 18px 0;">For the bride, the groom, the guest of honour</p>
   <p style="font-family: ${SANS}; font-size: 16px; font-weight: 300; line-height: 1.9; color: #6b5e50; max-width: 640px; margin: 0 auto 28px auto;">Maybe it's your wedding. Maybe it's your best friend's. Whatever the occasion, you deserve a piece worthy of it — without it living in your cupboard for the other 364 days of the year. Rent it, buy it preloved, or buy it new: House of Kaira holds every option to the same standard, exceptional design, honestly presented, beautifully delivered.</p>
-  <a href="/main-page" style="display: inline-block; background-color: #1a1612; color: #fffefb; padding: 14px 30px; font-family: ${SANS}; font-size: 11px; font-weight: 500; letter-spacing: 0.18em; text-transform: uppercase; text-decoration: none; border-radius: 2px;">Start Browsing →</a>
+  <a href="/main-page" class="hok-fx-btn hok-fx-btn-solid" style="display: inline-block; background-color: #1a1612; color: #fffefb; padding: 14px 30px; font-family: ${SANS}; font-size: 11px; font-weight: 500; letter-spacing: 0.18em; text-transform: uppercase; text-decoration: none; border-radius: 2px;">Start Browsing →</a>
 </div>`,
             },
             {
@@ -359,7 +1167,7 @@ export function getEditorialTemplateForPage(
               contentHtml: `<div style="max-width: 760px; margin: 0 auto; text-align: center; padding: 20px 16px 8px;">
   <p style="font-family: ${SERIF}; font-style: italic; font-size: 24px; color: #6b7e5a; margin: 0 0 18px 0;">For the keeper of something beautiful</p>
   <p style="font-family: ${SANS}; font-size: 16px; font-weight: 300; line-height: 1.9; color: #6b5e50; max-width: 640px; margin: 0 auto 28px auto;">Somewhere in your wardrobe is a lehenga that gave you the best night of your life, and has done nothing since. List it with House of Kaira and let it earn its place again, or sell it on, with full transparency, careful handling, and a payout you can trust. Your only job is to say yes. We handle the rest.</p>
-  <a href="/list-your-piece" style="display: inline-block; background-color: #6b7e5a; color: #fffefb; padding: 14px 30px; font-family: ${SANS}; font-size: 11px; font-weight: 500; letter-spacing: 0.18em; text-transform: uppercase; text-decoration: none; border-radius: 2px;">List Your Piece →</a>
+  <a href="/list-your-piece" class="hok-fx-btn hok-fx-btn-solid" style="display: inline-block; background-color: #6b7e5a; color: #fffefb; padding: 14px 30px; font-family: ${SANS}; font-size: 11px; font-weight: 500; letter-spacing: 0.18em; text-transform: uppercase; text-decoration: none; border-radius: 2px;">List Your Piece →</a>
 </div>`,
             },
           ],
@@ -370,12 +1178,13 @@ export function getEditorialTemplateForPage(
           cardLabel: '06 · From The Founder — Soumya',
           heading: '',
           subtitle: '',
+          animation: 'fade-up',
           htmlContent: `<div style="background-color: #1a1612; color: #fffefb; padding: 112px 32px; box-sizing: border-box;">
-  <div style="display: flex; flex-wrap: wrap; gap: 64px; max-width: 1100px; margin: 0 auto; align-items: flex-start;">
-    <div style="width: 240px; margin: 0 auto; text-align: center; flex-shrink: 0;">
-      <div style="width: 200px; height: 200px; margin: 0 auto 22px auto; border-radius: 50%; border: 1px solid rgba(201, 169, 110, 0.35); display: flex; align-items: center; justify-content: center;">
-        <div style="width: 172px; height: 172px; border-radius: 50%; border: 1px solid rgba(201, 169, 110, 0.18); display: flex; align-items: center; justify-content: center;">
-          <span style="font-family: ${SERIF}; font-size: 78px; font-style: italic; color: #e8d5b0; line-height: 1;">S</span>
+  <div class="hok-fx-founder-grid" style="display: flex; flex-wrap: wrap; gap: 64px; max-width: 1100px; margin: 0 auto; align-items: flex-start;">
+    <div class="hok-fx-sticky-col" style="width: 240px; margin: 0 auto; text-align: center; flex-shrink: 0;">
+      <div class="hok-fx-monogram-ring" style="width: 200px; height: 200px; margin: 0 auto 22px auto; border-radius: 50%; border: 1px solid rgba(201, 169, 110, 0.35); display: flex; align-items: center; justify-content: center;">
+        <div class="hok-fx-monogram-inner" style="width: 172px; height: 172px; border-radius: 50%; border: 1px solid rgba(201, 169, 110, 0.18); display: flex; align-items: center; justify-content: center;">
+          <span class="hok-fx-monogram-letter" style="font-family: ${SERIF}; font-size: 78px; font-style: italic; color: #e8d5b0; line-height: 1;">S</span>
         </div>
       </div>
       <div style="font-family: ${SERIF}; font-size: 19px; font-style: italic; color: #fffefb;">Soumya</div>
@@ -406,30 +1215,53 @@ export function getEditorialTemplateForPage(
           cardLabel: '07 · Why We Built It — Circular Orbit',
           heading: '',
           subtitle: '',
+          animation: 'scale-in',
           htmlContent: `<div style="background-color: #fffefb; color: #1a1612; padding: 112px 32px; box-sizing: border-box;">
   <div style="display: flex; flex-wrap: wrap; gap: 56px; align-items: center; max-width: 1200px; margin: 0 auto;">
     <div style="flex: 1; min-width: 280px; text-align: center;">
-      <svg viewBox="0 0 400 400" width="400" height="400" style="max-width: 100%; height: auto; display: block; margin: 0 auto;">
-        <circle cx="200" cy="200" r="178" fill="none" stroke="#F0EAE0" stroke-width="1" />
-        <circle cx="200" cy="200" r="148" fill="none" stroke="#EAE1D2" stroke-width="1" stroke-dasharray="2 7" />
-        <circle cx="200" cy="200" r="92" fill="#FFFEFB" stroke="#C9A96E" stroke-width="1" />
-        <circle cx="200" cy="200" r="80" fill="none" stroke="#E8D5B0" stroke-width="1" />
-        <circle cx="200" cy="200" r="2.5" fill="#C9A96E" />
-        <text x="200" y="194" text-anchor="middle" dominant-baseline="central" fill="#1A1612" style="font-family: ${SERIF}; font-size: 20px; font-style: italic;">House</text>
-        <text x="200" y="214" text-anchor="middle" dominant-baseline="central" fill="#C9A96E" style="font-family: ${SERIF}; font-size: 20px; font-style: italic;">of Kaira</text>
-        <circle cx="200" cy="52" r="44" fill="#FFFEFB" stroke="#B85C38" stroke-width="1.4" />
-        <text x="200" y="54" text-anchor="middle" dominant-baseline="central" fill="#B85C38" style="font-family: ${SANS}; font-size: 10.5px; letter-spacing: 0.35em;">RENT</text>
-        <circle cx="72" cy="274" r="44" fill="#FFFEFB" stroke="#C9A96E" stroke-width="1.4" />
-        <text x="72" y="268" text-anchor="middle" dominant-baseline="central" fill="#A6843E" style="font-family: ${SANS}; font-size: 9.5px; letter-spacing: 0.25em;">PRE</text>
-        <text x="72" y="284" text-anchor="middle" dominant-baseline="central" fill="#A6843E" style="font-family: ${SANS}; font-size: 9.5px; letter-spacing: 0.25em;">LOVED</text>
-        <circle cx="328" cy="274" r="44" fill="#FFFEFB" stroke="#6B7E5A" stroke-width="1.4" />
-        <text x="328" y="268" text-anchor="middle" dominant-baseline="central" fill="#6B7E5A" style="font-family: ${SANS}; font-size: 9.5px; letter-spacing: 0.25em;">LIST</text>
-        <text x="328" y="284" text-anchor="middle" dominant-baseline="central" fill="#6B7E5A" style="font-family: ${SANS}; font-size: 9.5px; letter-spacing: 0.25em;">&amp; SELL</text>
+      <svg class="hok-fx-orbit-svg" viewBox="0 0 400 400" width="400" height="400" style="max-width: 100%; height: auto; display: block; margin: 0 auto;">
+        <circle class="hok-fx-orbit-outer" cx="200" cy="200" r="178" fill="none" stroke="#F0EAE0" stroke-width="1" />
+        <circle class="hok-fx-orbit-track" cx="200" cy="200" r="148" fill="none" stroke="#EAE1D2" stroke-width="1" stroke-dasharray="2 7" />
+        <g class="hok-fx-orbit-center">
+          <circle cx="200" cy="200" r="92" fill="#FFFEFB" stroke="#C9A96E" stroke-width="1" />
+          <circle cx="200" cy="200" r="80" fill="none" stroke="#E8D5B0" stroke-width="1" />
+          <circle cx="200" cy="200" r="2.5" fill="#C9A96E" />
+          <text x="200" y="194" text-anchor="middle" dominant-baseline="central" fill="#1A1612" style="font-family: ${SERIF}; font-size: 20px; font-style: italic;">House</text>
+          <text x="200" y="214" text-anchor="middle" dominant-baseline="central" fill="#C9A96E" style="font-family: ${SERIF}; font-size: 20px; font-style: italic;">of Kaira</text>
+        </g>
+        <g class="hok-fx-orbit-ring" style="transform-origin: 200px 200px;">
+          <a href="/main-page?section=rent" class="hok-fx-orbit-link">
+            <g class="hok-fx-orbit-inner" style="transform-origin: 200px 52px;">
+              <g class="hok-fx-orbit-node hok-fx-orbit-node-rent">
+                <circle cx="200" cy="52" r="44" fill="#FFFEFB" stroke="#B85C38" stroke-width="1.4" />
+                <text x="200" y="54" text-anchor="middle" dominant-baseline="central" fill="#B85C38" style="font-family: ${SANS}; font-size: 10.5px; letter-spacing: 0.35em;">RENT</text>
+              </g>
+            </g>
+          </a>
+          <a href="/main-page?section=preloved" class="hok-fx-orbit-link">
+            <g class="hok-fx-orbit-inner" style="transform-origin: 72px 274px;">
+              <g class="hok-fx-orbit-node hok-fx-orbit-node-preloved">
+                <circle cx="72" cy="274" r="44" fill="#FFFEFB" stroke="#C9A96E" stroke-width="1.4" />
+                <text x="72" y="268" text-anchor="middle" dominant-baseline="central" fill="#A6843E" style="font-family: ${SANS}; font-size: 9.5px; letter-spacing: 0.25em;">PRE</text>
+                <text x="72" y="284" text-anchor="middle" dominant-baseline="central" fill="#A6843E" style="font-family: ${SANS}; font-size: 9.5px; letter-spacing: 0.25em;">LOVED</text>
+              </g>
+            </g>
+          </a>
+          <a href="/list-your-piece" class="hok-fx-orbit-link">
+            <g class="hok-fx-orbit-inner" style="transform-origin: 328px 274px;">
+              <g class="hok-fx-orbit-node hok-fx-orbit-node-list">
+                <circle cx="328" cy="274" r="44" fill="#FFFEFB" stroke="#6B7E5A" stroke-width="1.4" />
+                <text x="328" y="268" text-anchor="middle" dominant-baseline="central" fill="#6B7E5A" style="font-family: ${SANS}; font-size: 9.5px; letter-spacing: 0.25em;">LIST</text>
+                <text x="328" y="284" text-anchor="middle" dominant-baseline="central" fill="#6B7E5A" style="font-family: ${SANS}; font-size: 9.5px; letter-spacing: 0.25em;">&amp; SELL</text>
+              </g>
+            </g>
+          </a>
+        </g>
       </svg>
       <div style="display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 18px;">
-        <a href="/main-page?section=rent" style="display: inline-block; padding: 6px 14px; border: 1px solid #e8d5b0; border-radius: 20px; font-family: ${SANS}; font-size: 10.5px; letter-spacing: 0.14em; text-transform: uppercase; color: #b85c38; text-decoration: none;">Rent →</a>
-        <a href="/main-page?section=preloved" style="display: inline-block; padding: 6px 14px; border: 1px solid #e8d5b0; border-radius: 20px; font-family: ${SANS}; font-size: 10.5px; letter-spacing: 0.14em; text-transform: uppercase; color: #9c7c45; text-decoration: none;">Preloved →</a>
-        <a href="/list-your-piece" style="display: inline-block; padding: 6px 14px; border: 1px solid #e8d5b0; border-radius: 20px; font-family: ${SANS}; font-size: 10.5px; letter-spacing: 0.14em; text-transform: uppercase; color: #6b7e5a; text-decoration: none;">List &amp; Sell →</a>
+        <a href="/main-page?section=rent" class="hok-fx-pill" style="display: inline-block; padding: 6px 14px; border: 1px solid #e8d5b0; border-radius: 20px; font-family: ${SANS}; font-size: 10.5px; letter-spacing: 0.14em; text-transform: uppercase; color: #b85c38; text-decoration: none;">Rent →</a>
+        <a href="/main-page?section=preloved" class="hok-fx-pill" style="display: inline-block; padding: 6px 14px; border: 1px solid #e8d5b0; border-radius: 20px; font-family: ${SANS}; font-size: 10.5px; letter-spacing: 0.14em; text-transform: uppercase; color: #9c7c45; text-decoration: none;">Preloved →</a>
+        <a href="/list-your-piece" class="hok-fx-pill" style="display: inline-block; padding: 6px 14px; border: 1px solid #e8d5b0; border-radius: 20px; font-family: ${SANS}; font-size: 10.5px; letter-spacing: 0.14em; text-transform: uppercase; color: #6b7e5a; text-decoration: none;">List &amp; Sell →</a>
       </div>
     </div>
     <div style="flex: 1; min-width: 280px;">
@@ -452,6 +1284,7 @@ export function getEditorialTemplateForPage(
           cardLabel: '08 · Three Ways to Belong',
           heading: '',
           subtitle: '',
+          animation: 'fade-up',
           htmlContent: `<div style="background-color: #faf7f2; color: #1a1612; padding: 112px 32px; box-sizing: border-box;">
   <div style="text-align: center; max-width: 620px; margin: 0 auto 56px auto;">
     <div style="display: flex; align-items: center; justify-content: center; gap: 14px; margin-bottom: 16px;">
@@ -463,41 +1296,41 @@ export function getEditorialTemplateForPage(
     <p style="font-family: ${SANS}; font-size: 15.5px; font-weight: 300; line-height: 1.8; color: #8a7e72; max-width: 540px; margin: 0 auto;">Every door leads to the same standard: curated pieces, honest condition, and a process built to feel as good as the clothes look.</p>
   </div>
   <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 28px; max-width: 1080px; margin: 0 auto;">
-    <div style="background-color: #fffefb; border-top: 3px solid #b85c38; padding: 44px 32px; display: flex; flex-direction: column; justify-content: space-between;">
+    <div class="hok-fx-card" style="background-color: #fffefb; border-top: 3px solid #b85c38; padding: 44px 32px; display: flex; flex-direction: column; justify-content: space-between;">
       <div>
         <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 26px;">
           <span style="font-family: ${SERIF}; font-style: italic; font-size: 20px; color: #c9a96e;">I</span>
-          <span style="display: inline-block; width: 9px; height: 9px; border-radius: 50%; background-color: #b85c38; margin-top: 6px;"></span>
+          <span class="hok-fx-dot-pulse" style="display: inline-block; width: 9px; height: 9px; border-radius: 50%; background-color: #b85c38; margin-top: 6px;"></span>
         </div>
         <h3 style="font-family: ${SERIF}; font-size: 23px; font-weight: 400; color: #1a1612; margin: 0 0 14px 0;">Rent</h3>
         <p style="font-family: ${SERIF}; font-style: italic; font-size: 18px; line-height: 1.45; color: #1a1612; margin: 0 0 16px 0;">For the night that deserves everything, and not a single thing more.</p>
         <p style="font-family: ${SANS}; font-size: 13px; font-weight: 300; line-height: 1.8; color: #8a7e72; margin: 0 0 24px 0;">Wear the showstopper. Send it back. No upkeep, no clutter, no compromise.</p>
       </div>
-      <a href="/main-page?section=rent" style="font-family: ${SANS}; font-size: 10.5px; font-weight: 500; letter-spacing: 0.16em; text-transform: uppercase; color: #1a1612; text-decoration: none;">Explore Rentals →</a>
+      <a href="/main-page?section=rent" class="hok-fx-arrow-link" style="font-family: ${SANS}; font-size: 10.5px; font-weight: 500; letter-spacing: 0.16em; text-transform: uppercase; color: #1a1612; text-decoration: none;">Explore Rentals →</a>
     </div>
-    <div style="background-color: #fffefb; border-top: 3px solid #c9a96e; padding: 44px 32px; display: flex; flex-direction: column; justify-content: space-between;">
+    <div class="hok-fx-card" style="background-color: #fffefb; border-top: 3px solid #c9a96e; padding: 44px 32px; display: flex; flex-direction: column; justify-content: space-between;">
       <div>
         <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 26px;">
           <span style="font-family: ${SERIF}; font-style: italic; font-size: 20px; color: #c9a96e;">II</span>
-          <span style="display: inline-block; width: 9px; height: 9px; border-radius: 50%; background-color: #c9a96e; margin-top: 6px;"></span>
+          <span class="hok-fx-dot-pulse" style="display: inline-block; width: 9px; height: 9px; border-radius: 50%; background-color: #c9a96e; margin-top: 6px;"></span>
         </div>
         <h3 style="font-family: ${SERIF}; font-size: 23px; font-weight: 400; color: #1a1612; margin: 0 0 14px 0;">Buy Preloved</h3>
         <p style="font-family: ${SERIF}; font-style: italic; font-size: 18px; line-height: 1.45; color: #1a1612; margin: 0 0 16px 0;">A piece doesn't lose its story when it changes hands. It gains yours.</p>
         <p style="font-family: ${SANS}; font-size: 13px; font-weight: 300; line-height: 1.8; color: #8a7e72; margin: 0 0 24px 0;">Inspected, disclosed honestly, and priced like the treasure it already is.</p>
       </div>
-      <a href="/main-page?section=preloved" style="font-family: ${SANS}; font-size: 10.5px; font-weight: 500; letter-spacing: 0.16em; text-transform: uppercase; color: #1a1612; text-decoration: none;">Shop Preloved →</a>
+      <a href="/main-page?section=preloved" class="hok-fx-arrow-link" style="font-family: ${SANS}; font-size: 10.5px; font-weight: 500; letter-spacing: 0.16em; text-transform: uppercase; color: #1a1612; text-decoration: none;">Shop Preloved →</a>
     </div>
-    <div style="background-color: #fffefb; border-top: 3px solid #6b7e5a; padding: 44px 32px; display: flex; flex-direction: column; justify-content: space-between;">
+    <div class="hok-fx-card" style="background-color: #fffefb; border-top: 3px solid #6b7e5a; padding: 44px 32px; display: flex; flex-direction: column; justify-content: space-between;">
       <div>
         <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 26px;">
           <span style="font-family: ${SERIF}; font-style: italic; font-size: 20px; color: #c9a96e;">III</span>
-          <span style="display: inline-block; width: 9px; height: 9px; border-radius: 50%; background-color: #6b7e5a; margin-top: 6px;"></span>
+          <span class="hok-fx-dot-pulse" style="display: inline-block; width: 9px; height: 9px; border-radius: 50%; background-color: #6b7e5a; margin-top: 6px;"></span>
         </div>
         <h3 style="font-family: ${SERIF}; font-size: 23px; font-weight: 400; color: #1a1612; margin: 0 0 14px 0;">List Your Piece</h3>
         <p style="font-family: ${SERIF}; font-style: italic; font-size: 18px; line-height: 1.45; color: #1a1612; margin: 0 0 16px 0;">Your wardrobe's finest shouldn't spend its life in the dark.</p>
         <p style="font-family: ${SANS}; font-size: 13px; font-weight: 300; line-height: 1.8; color: #8a7e72; margin: 0 0 24px 0;">We take care of every detail — cleaning, insurance, delivery, and payments.</p>
       </div>
-      <a href="/list-your-piece" style="font-family: ${SANS}; font-size: 10.5px; font-weight: 500; letter-spacing: 0.16em; text-transform: uppercase; color: #1a1612; text-decoration: none;">Become a Lister →</a>
+      <a href="/list-your-piece" class="hok-fx-arrow-link" style="font-family: ${SANS}; font-size: 10.5px; font-weight: 500; letter-spacing: 0.16em; text-transform: uppercase; color: #1a1612; text-decoration: none;">Become a Lister →</a>
     </div>
   </div>
   <p style="text-align: center; font-family: ${SERIF}; font-style: italic; font-size: 14px; color: #8a7e72; margin: 40px 0 0 0;">A fourth way, Buy New, joins the house soon.</p>
@@ -509,13 +1342,14 @@ export function getEditorialTemplateForPage(
           cardLabel: '09 · Closing CTA',
           heading: '',
           subtitle: '',
+          animation: 'fade-up',
           htmlContent: `<div style="background-color: #1a1612; background-image: radial-gradient(circle at 50% 0%, rgba(201, 169, 110, 0.14), transparent 60%); color: #fffefb; padding: 112px 32px; text-align: center; box-sizing: border-box;">
   <div style="max-width: 720px; margin: 0 auto;">
     <h2 style="font-family: ${SERIF}; font-size: clamp(34px, 5vw, 56px); font-weight: 400; line-height: 1.18; color: #fffefb; margin: 0 0 24px 0;">Your piece's <em style="font-style: italic; color: #e8d5b0;">next chapter</em> starts here.</h2>
     <p style="font-family: ${SANS}; font-size: 16px; font-weight: 300; line-height: 1.85; color: #b8aa9a; max-width: 520px; margin: 0 auto 44px auto;">Whether you're here to wear something unforgettable or to give something unforgettable a second life, there's a place for you at House of Kaira.</p>
     <div style="display: flex; flex-wrap: wrap; gap: 16px; justify-content: center;">
-      <a href="/main-page" style="display: inline-block; background-color: #c9a96e; color: #1a1612; padding: 16px 34px; font-family: ${SANS}; font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; font-weight: 500; text-decoration: none; border-radius: 2px; border: 1px solid #c9a96e;">Explore The Collection</a>
-      <a href="/list-your-piece" style="display: inline-block; background-color: transparent; color: #fffefb; padding: 16px 34px; font-family: ${SANS}; font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; font-weight: 500; text-decoration: none; border-radius: 2px; border: 1px solid rgba(255, 255, 255, 0.3);">List Your Piece</a>
+      <a href="/main-page" class="hok-fx-btn hok-fx-btn-solid" style="display: inline-block; background-color: #c9a96e; color: #1a1612; padding: 16px 34px; font-family: ${SANS}; font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; font-weight: 500; text-decoration: none; border-radius: 2px; border: 1px solid #c9a96e;">Explore The Collection</a>
+      <a href="/list-your-piece" class="hok-fx-btn hok-fx-btn-outline" style="display: inline-block; background-color: transparent; color: #fffefb; padding: 16px 34px; font-family: ${SANS}; font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; font-weight: 500; text-decoration: none; border-radius: 2px; border: 1px solid rgba(255, 255, 255, 0.3);">List Your Piece</a>
     </div>
     <div style="margin-top: 48px; font-family: ${SANS}; font-size: 12.5px; color: #8a7a6a;">Follow our story at <a href="https://instagram.com/house_of_kaira" target="_blank" rel="noopener noreferrer" style="color: #e8d5b0; text-decoration: none; border-bottom: 1px solid rgba(232, 213, 176, 0.35);">@house_of_kaira</a></div>
   </div>

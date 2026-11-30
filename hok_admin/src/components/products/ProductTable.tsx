@@ -159,6 +159,7 @@ export function ProductTable({ products, loading, onEdit }: ProductTableProps) {
               availClass = "text-[#3E7A4A]";
             } else if (
               (p.status as string) === "Sold" ||
+              (p.status as string) === "Discarded" ||
               pName.includes("Sherwani") ||
               p.id === "HOK-MM-001"
             ) {
@@ -278,7 +279,9 @@ export function ProductTable({ products, loading, onEdit }: ProductTableProps) {
                           ? "bg-[#EEF4FB] text-[#3B669B]"
                           : p.status === "Archived"
                             ? "bg-[#FEF6E6] text-[#B88422]"
-                            : "bg-[#F4F3F1] text-[#736B63]"
+                            : p.status === "Discarded"
+                              ? "bg-[#FDECEC] text-[#B91C1C]"
+                              : "bg-[#F4F3F1] text-[#736B63]"
                     }`}
                   >
                     {p.status === "Live" && !pName.includes("Sherwani")

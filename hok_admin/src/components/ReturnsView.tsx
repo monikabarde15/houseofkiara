@@ -67,7 +67,7 @@ export default function ReturnsView({
     () => getTeamNamesFor({ kind: "section", sectionId: "returns" }),
     [getTeamNamesFor],
   );
-  const [receivedByName, setReceivedByName] = useState("Soumya");
+  const [receivedByName, setReceivedByName] = useState("");
   React.useEffect(() => {
     if (returnTeamOptions.length > 0) {
       setReceivedByName(returnTeamOptions[0].value);
@@ -613,7 +613,7 @@ export default function ReturnsView({
       conditionAssessment: {
         receivedDate: todayIso,
         receivedBy:
-          receivedByName || returnTeamOptions[0]?.value || "Soumya",
+          receivedByName || returnTeamOptions[0]?.value || "",
         grade: returnCondition,
         notes: returnNotes || "Logged via Returns & Deposits pipeline.",
       },
@@ -1898,10 +1898,7 @@ export default function ReturnsView({
                 onChange={(e) => setReceivedByName(e.target.value)}
                 className="mt-1 w-full rounded border border-[#dcd4c6] px-3 py-2 text-[13px]"
               >
-                {(returnTeamOptions.length > 0
-                  ? returnTeamOptions
-                  : [{ value: "Soumya", label: "Soumya" }]
-                ).map((opt) => (
+                {returnTeamOptions.map((opt) => (
                   <option key={opt.value} value={opt.value}>
                     {opt.label}
                   </option>

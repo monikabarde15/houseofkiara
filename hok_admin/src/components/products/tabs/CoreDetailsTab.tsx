@@ -61,6 +61,7 @@ const STATUS_OPTIONS = [
   "Paused",
   "Out of Stock",
   "Archived",
+  "Discarded",
 ];
 
 export function CoreDetailsTab({
@@ -769,8 +770,8 @@ export function CoreDetailsTab({
             </div>
           )}
           <p className="text-xs text-stone-500 mb-4">
-            Draft → Pending Review → Live · Paused, Out of Stock and Archived
-            are side states
+            Draft → Pending Review → Live · Paused, Out of Stock, Archived and
+            Discarded are side states
           </p>
           <label className={labelClass}>
             Set Status Directly (Super Admin Override)
@@ -1475,43 +1476,59 @@ export function CoreDetailsTab({
             />
           </div>
           <div>
-            <div className="flex items-center justify-between gap-2">
-              <label className={labelClass}>SKU</label>
-              <span className="inline-flex items-center rounded bg-amber-50 border border-amber-200/80 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
-                Auto-generated · Unique
-              </span>
-            </div>
-            <div className="flex items-center gap-2 mt-1">
-              <input
-                type="text"
-                readOnly
-                value={formData.sku || ""}
-                placeholder="Generating unique SKU..."
-                className={`flex-1 min-w-0 p-2 rounded text-xs focus:outline-none focus:ring-1 border font-mono cursor-not-allowed ${
-                  errors.sku
-                    ? "bg-red-50/40 border-red-400 focus:ring-red-300 text-red-800"
-                    : "bg-stone-100/80 border-stone-200 text-stone-700 focus:ring-stone-300"
-                }`}
-              />
-              <button
-                type="button"
-                disabled={
-                  generatingSku || isSaving || localSaving || externalIsSaving
-                }
-                onClick={() => onAutoGenerateSku?.()}
-                className="shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded border border-amber-300 bg-amber-50 hover:bg-amber-100 text-[11px] font-semibold text-amber-900 transition disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-              >
-                <RefreshCw
-                  className={`h-3.5 w-3.5 ${generatingSku ? "animate-spin" : ""}`}
-                />
-                {generatingSku ? "Generating..." : "Auto-generate"}
-              </button>
-            </div>
-            {renderError("sku")}
-            <p className={helpClass}>
-              Auto-incremented and guaranteed unique for every piece. Click
-              Auto-generate to assign the next SKU.
-            </p>
+            {(() => {
+              const isSavedWithSku = Boolean(
+                productId && String(formData.sku || "").trim(),
+              );
+              return (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <label className={labelClass}>SKU</label>
+                    <span className="inline-flex items-center rounded bg-amber-50 border border-amber-200/80 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
+                      {isSavedWithSku
+                        ? "Permanent · Auto-assigned"
+                        : "Auto-generated · HOK-10001+"}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 mt-1">
+                    <input
+                      type="text"
+                      readOnly
+                      value={formData.sku || ""}
+                      placeholder="Generating SKU (e.g. HOK-10001)..."
+                      className={`flex-1 min-w-0 p-2 rounded text-xs focus:outline-none focus:ring-1 border font-mono cursor-not-allowed ${
+                        errors.sku
+                          ? "bg-red-50/40 border-red-400 focus:ring-red-300 text-red-800"
+                          : "bg-stone-100/80 border-stone-200 text-stone-700 focus:ring-stone-300"
+                      }`}
+                    />
+                    {!isSavedWithSku && (
+                      <button
+                        type="button"
+                        disabled={
+                          generatingSku ||
+                          isSaving ||
+                          localSaving ||
+                          externalIsSaving
+                        }
+                        onClick={() => onAutoGenerateSku?.()}
+                        className="shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded border border-amber-300 bg-amber-50 hover:bg-amber-100 text-[11px] font-semibold text-amber-900 transition disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                      >
+                        <RefreshCw
+                          className={`h-3.5 w-3.5 ${generatingSku ? "animate-spin" : ""}`}
+                        />
+                        {generatingSku ? "Generating..." : "Auto-generate"}
+                      </button>
+                    )}
+                  </div>
+                  {renderError("sku")}
+                  <p className={helpClass}>
+                    Continuous business SKU (HOK-10001+). Never changes when mode,
+                    category, designer, condition, size or lister changes.
+                  </p>
+                </>
+              );
+            })()}
           </div>
         </div>
 

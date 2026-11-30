@@ -69,6 +69,7 @@ export function ProductFilters({
           <option value="Draft">Draft</option>
           <option value="Paused">Paused</option>
           <option value="Archived">Archived</option>
+          <option value="Discarded">Discarded</option>
           <option value="Sold">Sold</option>
         </select>
 

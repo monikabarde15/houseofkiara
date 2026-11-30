@@ -5,6 +5,7 @@ import mongoose from "mongoose";
 import { pool } from "../config/db.js";
 import { validateProduct } from "../validations/productValidation.js";
 import {
+  advanceSkuCounterForSku,
   generateNextUniqueSku,
   resolveUniqueSku,
   withSkuLock,
@@ -311,7 +312,11 @@ export const createProduct = async (req, res) => {
     const cleanBody = cleanPayload(req.body);
     delete cleanBody.overdueBlockedDates;
 
-    const { error, value } = validateProduct(cleanBody, { strict: true });
+    const isNonStrictStatus =
+      cleanBody.status === "Archived" || cleanBody.status === "Discarded";
+    const { error, value } = validateProduct(cleanBody, {
+      strict: !isNonStrictStatus,
+    });
     if (error) {
       return res.status(422).json({
         success: false,
@@ -351,6 +356,7 @@ export const createProduct = async (req, res) => {
       }
       value.sku = skuResolution.sku;
       const p = await Product.create(value);
+      await advanceSkuCounterForSku(value.sku);
       return { product: p };
     });
 
@@ -392,6 +398,11 @@ export const updateProduct = async (req, res) => {
       ...existingObj,
       ...cleanBody,
       productId: existing.productId,
+      // Once a product has a permanent SKU, updating other fields never changes it.
+      sku:
+        existing.sku && String(existing.sku).trim()
+          ? existing.sku
+          : cleanBody.sku,
       listingModes:
         cleanBody.listingModes !== undefined
           ? cleanBody.listingModes
@@ -505,8 +516,8 @@ export const updateProduct = async (req, res) => {
         cleanBody[k] !== undefined &&
         JSON.stringify(cleanBody[k]) !== JSON.stringify(existingObj[k]),
     );
-    const isArchiveOnly =
-      cleanBody.status === "Archived" && !coreOrPricingChanged;
+    const isArchiveOrDiscard =
+      cleanBody.status === "Archived" || cleanBody.status === "Discarded";
     const isCalendarOnly =
       (cleanBody.bookingHistory !== undefined ||
         cleanBody.blockedDates !== undefined ||
@@ -514,7 +525,7 @@ export const updateProduct = async (req, res) => {
       !coreOrPricingChanged;
 
     const { error, value } = validateProduct(updatedData, {
-      strict: !(isArchiveOnly || isCalendarOnly),
+      strict: !(isArchiveOrDiscard || isCalendarOnly),
     });
     if (error) {
       return res.status(422).json({
@@ -541,7 +552,7 @@ export const updateProduct = async (req, res) => {
     }
 
     const updated = await withSkuLock(async () => {
-      if (!(isArchiveOnly || isCalendarOnly)) {
+      if (!(isArchiveOrDiscard || isCalendarOnly)) {
         const skuResolution = await resolveUniqueSku(Product, value.sku, {
           excludeDoc: existing,
           allowAutoBump: true,
@@ -556,6 +567,7 @@ export const updateProduct = async (req, res) => {
         new: true,
         runValidators: true,
       });
+      await advanceSkuCounterForSku(value.sku);
       return { product: p };
     });
 

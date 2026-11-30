@@ -20,6 +20,35 @@ export function DynamicPageRoute({ slug, fallback }) {
   }
 
   if (pageData?.settings?.dynamicPage?.published === true) {
+    const dyn = pageData.settings.dynamicPage;
+    const normalizedSlug = String(slug || "").replace(/^\/+/, "");
+    // Guard against legacy flat-scraped Pricing & Fees payloads saved before structured sides/calculator existed
+    const isLegacyFlatPricing =
+      normalizedSlug === "pricing-fees" &&
+      (!Array.isArray(dyn.sides) || dyn.sides.length === 0) &&
+      Array.isArray(dyn.blocks) &&
+      dyn.blocks.some(
+        (b) =>
+          b?.type === "rich" &&
+          /what you pay|every charge,\s*at a glance|your order,\s*in\s*numbers/i.test(
+            String(b.htmlContent || "")
+          )
+      );
+    // Guard against legacy flat-scraped Seller Guidelines payloads saved before chapter FAQ & .ch-feature extraction
+    const isLegacyFlatSeller =
+      normalizedSlug === "seller-guidelines" &&
+      Array.isArray(dyn.blocks) &&
+      !dyn.blocks.some((b) => b?.type === "faq") &&
+      dyn.blocks.some(
+        (b) =>
+          b?.type === "rich" &&
+          /two ways to list|keep it with you|before your piece goes live/i.test(
+            String(b.htmlContent || "")
+          )
+      );
+    if (isLegacyFlatPricing || isLegacyFlatSeller) {
+      return fallback;
+    }
     return <DynamicServicePage slug={slug} pageData={pageData} />;
   }
 

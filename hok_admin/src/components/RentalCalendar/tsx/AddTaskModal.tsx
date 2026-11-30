@@ -16,14 +16,13 @@ const AddTaskModal: React.FC<AddTaskModalProps> = ({
 }) => {
   const { getTeamNamesFor } = useTeamPermissions();
   const assigneeOptions = useMemo(() => {
-    const opts = getTeamNamesFor({ kind: "section", sectionId: "calendar" });
-    return opts.length > 0 ? opts : [{ value: "Soumya", label: "Soumya" }];
+    return getTeamNamesFor({ kind: "section", sectionId: "calendar" });
   }, [getTeamNamesFor]);
 
   const [title, setTitle] = useState("");
   const [date, setDate] = useState(new Date().toISOString().split("T")[0]);
   const [category, setCategory] = useState("Alteration / Maintenance");
-  const [assignedTo, setAssignedTo] = useState(assigneeOptions[0]?.value || "Soumya");
+  const [assignedTo, setAssignedTo] = useState(assigneeOptions[0]?.value || "");
 
   useEffect(() => {
     if (assigneeOptions.length > 0) {

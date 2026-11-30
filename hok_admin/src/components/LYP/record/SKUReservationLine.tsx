@@ -30,8 +30,8 @@ export const SKUReservationLine: React.FC<SKUReservationLineProps> = ({
 
   return (
     <div className="sku-reservation-line">
-      No SKU was penciled before withdrawal — numbers are only reserved once
-      written, and once written they are never reissued.
+      No SKU assigned — SKUs (HOK-10001+) are only allocated when a submission
+      is approved.
     </div>
   );
 };

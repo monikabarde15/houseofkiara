@@ -28,46 +28,33 @@ export const generateSlug = (
 };
 
 export const generateSKU = (
-  designer: string,
+  _designer: string = "",
   existingSKUs: string[] = [],
-  fallback: string = "",
+  _fallback: string = "",
 ): string => {
-  if (!designer && !fallback) return "";
+  const existingSet = new Set<string>();
+  let maxNum = 10000;
 
-  const source = designer || fallback;
-  const words = source.trim().split(" ");
-  let initials: string;
-
-  if (words.length >= 2) {
-    initials = words
-      .filter((w) => w.length > 0)
-      .map((w) => w[0].toUpperCase())
-      .join("")
-      .slice(0, 3);
-  } else {
-    initials = source.slice(0, 3).toUpperCase();
-  }
-
-  if (!initials) return "";
-
-  const prefix = `HOK-${initials}-`;
-
-  // Find highest suffix
-  let maxSuffix = 0;
-  const regex = new RegExp(`^${prefix}(\\d{3})$`);
-
-  for (const sku of existingSKUs) {
-    const match = sku.match(regex);
+  for (const raw of existingSKUs) {
+    const trimmed = String(raw || "").trim();
+    if (!trimmed) continue;
+    existingSet.add(trimmed.toUpperCase());
+    const match = trimmed.match(/^HOK-([1-9]\d*)$/i);
     if (match) {
-      const suffix = parseInt(match[1], 10);
-      if (suffix > maxSuffix) maxSuffix = suffix;
+      const parsed = Number.parseInt(match[1], 10);
+      if (Number.isFinite(parsed) && parsed > maxNum) {
+        maxNum = parsed;
+      }
     }
   }
 
-  const nextSuffix = maxSuffix + 1;
-  const padded = String(nextSuffix).padStart(3, "0");
-
-  return `${prefix}${padded}`;
+  let nextNum = maxNum + 1;
+  let candidate = `HOK-${nextNum}`;
+  while (existingSet.has(candidate.toUpperCase())) {
+    nextNum += 1;
+    candidate = `HOK-${nextNum}`;
+  }
+  return candidate;
 };
 
 export const generateSubId = (

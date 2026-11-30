@@ -6,38 +6,25 @@ import { Sparkle, Diamond, Circle } from "lucide-react";
 
 const Step2 = ({ onNext, onBack, formData, setFormData }) => {
   const [categories, setCategories] = useState([]);
-  const [designers, setDesigners] = useState([]);
 
   useEffect(() => {
     let isMounted = true;
-    const fetchAdminData = async () => {
+    const fetchCategories = async () => {
       try {
-        const [catRes, desRes] = await Promise.allSettled([
-          fetch("/api/categories"),
-          fetch("/api/designers"),
-        ]);
-
-        if (catRes.status === "fulfilled" && catRes.value.ok) {
-          const catData = await catRes.value.json();
+        const catRes = await fetch("/api/categories");
+        if (catRes.ok) {
+          const catData = await catRes.json();
           const items = Array.isArray(catData) ? catData : catData.data || [];
           if (isMounted && items.length > 0) {
             setCategories(items);
           }
         }
-
-        if (desRes.status === "fulfilled" && desRes.value.ok) {
-          const desData = await desRes.value.json();
-          const items = Array.isArray(desData) ? desData : desData.data || [];
-          if (isMounted && items.length > 0) {
-            setDesigners(items);
-          }
-        }
       } catch (err) {
-        console.warn("Could not fetch categories/designers:", err);
+        console.warn("Could not fetch categories:", err);
       }
     };
 
-    fetchAdminData();
+    fetchCategories();
     return () => {
       isMounted = false;
     };
@@ -193,13 +180,15 @@ const Step2 = ({ onNext, onBack, formData, setFormData }) => {
             )}
           </div>
 
-          {/* Deisgner Brand Selection */}
+          {/* Designer / Brand Free-Text Input */}
           <div className="lyp-field">
             <label className="lyp-label">
               DESIGNER / BRAND <span>*</span>
             </label>
             <input
-              list="admin-designers-list"
+              type="text"
+              autoComplete="off"
+              placeholder="Enter designer or brand name"
               value={formData.designer}
               onChange={(e) => {
                 const value = e.target.value;
@@ -215,13 +204,6 @@ const Step2 = ({ onNext, onBack, formData, setFormData }) => {
               }}
               className={`lyp-input ${errors.designer ? "lyp-input--error" : ""}`}
             />
-            {designers.length > 0 && (
-              <datalist id="admin-designers-list">
-                {designers.map((d) => (
-                  <option key={d.id || d.name} value={d.name} />
-                ))}
-              </datalist>
-            )}
             {errors.designer && (
               <div className="lyp-error">{errors.designer}</div>
             )}
@@ -270,7 +252,7 @@ const Step2 = ({ onNext, onBack, formData, setFormData }) => {
               <option>XL (UK 14)</option>
               <option>XXL (UK 16)</option>
               <option>Free size / Adjustable</option>
-              <option>Custom</option>
+              <option>Custom — measurements in notes</option>
             </select>
           </div>
         </div>

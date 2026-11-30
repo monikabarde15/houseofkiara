@@ -21,6 +21,7 @@ export const LYPDetailView: React.FC<LYPDetailViewProps> = ({
     loading,
     error,
     refreshSubmission,
+    patchSubmissionLocal,
     goPrev,
     goNext,
     hasPrev,
@@ -59,7 +60,7 @@ export const LYPDetailView: React.FC<LYPDetailViewProps> = ({
     window.open("/", "_blank");
   };
 
-  if (loading) {
+  if (loading && !submission) {
     return <div className="lyp-detail-loading">Loading submission...</div>;
   }
 
@@ -114,6 +115,7 @@ export const LYPDetailView: React.FC<LYPDetailViewProps> = ({
         <SubmissionRecord
           submission={submission}
           onUpdate={refreshSubmission}
+          onLocalChange={patchSubmissionLocal}
           onNavigate={handleNavigate}
           currentIndex={currentIndex}
           totalCount={totalCount}

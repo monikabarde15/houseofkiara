@@ -1534,11 +1534,10 @@ function NewOfferForm({
 }) {
   const { getTeamNamesFor } = useTeamPermissions();
   const assignees = useMemo(() => {
-    const opts = getTeamNamesFor(
+    return getTeamNamesFor(
       { kind: "section", sectionId: "offers" },
       form.assignedTo || undefined,
     );
-    return opts.length > 0 ? opts : [{ value: "Soumya", label: "Soumya" }];
   }, [getTeamNamesFor, form.assignedTo]);
 
   const handleCustomerPick = (custId: string) => {

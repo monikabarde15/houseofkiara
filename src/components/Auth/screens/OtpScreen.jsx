@@ -191,13 +191,21 @@ const OtpScreen = ({ switchScreen, otpSource = "register", userData = {} }) => {
         });
       } else {
         // Mobile Sign In API flow
+        const verifiedPhone = verifyResult.data?.phone || verifyResult.data?.mobile || phone;
+        const enrichedUserData = {
+          ...verifyResult.data,
+          phone: verifiedPhone,
+          mobile: verifiedPhone,
+          phoneVerified: true,
+          loginMethod: "otp",
+        };
         const authStore = (await import("../../../store/authStore")).default;
-        authStore.getState().login(verifyResult.data, verifyResult.data.token);
+        authStore.getState().login(enrichedUserData, verifyResult.data.token);
 
         setCanResend(true);
         switchScreen("success", {
           userData: {
-            ...verifyResult.data,
+            ...enrichedUserData,
             flow: "otp-signin",
           },
         });

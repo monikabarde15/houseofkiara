@@ -9,7 +9,7 @@ import {
   Intent,
 } from "../types/submission.types";
 import { submissionService } from "../services/submissionService";
-import { generateSubId, generateSKU } from "../utils/generators";
+import { generateSubId } from "../utils/generators";
 
 interface IntakeData {
   listerId: string;
@@ -44,13 +44,7 @@ export const useIntake = () => {
       const existingIds = await submissionService.getAllSubmissionIds();
       const subid = generateSubId(existingIds);
 
-      // Generate SKU
-      let sku = null;
-      if (data.designer) {
-        const existingSKUs = await submissionService.getAllSKUs();
-        sku = generateSKU(data.designer, existingSKUs);
-      }
-
+      // SKU stays blank until Admin approves & creates the Draft product
       const photos = data.media.filter((m) => m.kind === "image").length;
       const videos = data.media.filter((m) => m.kind === "video").length;
 
@@ -65,7 +59,7 @@ export const useIntake = () => {
         : 0;
 
       const assessment = {
-        sku: sku || "",
+        sku: "",
         name: data.piece,
         mode:
           data.intent === "Rent it"

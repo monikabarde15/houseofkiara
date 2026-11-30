@@ -8,12 +8,72 @@ import Lister from "../models/Lister.js";
 import Product from "../models/Product.js";
 import Designer from "../models/Designer.js";
 import Notification from "../models/Notification.js";
+import Customer from "../models/Customer.js";
+import TeamMember from "../models/TeamMember.js";
+import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
 import {
+  advanceSkuCounterForSku,
   generateNextUniqueSku,
   resolveUniqueSku,
   withSkuLock,
 } from "../utils/skuGenerator.js";
+import { ensureDesignerEntry } from "./sizeFitOptionsController.js";
+
+/**
+ * Ensures an approved LYP submission's designer exists in the Admin Designers registry
+ * and increments its totalPieces count. Never called on unapproved website submissions.
+ */
+const ensureApprovedDesigner = async (designerName) => {
+  const trimmed = String(designerName || "").trim();
+  if (!trimmed || trimmed.toLowerCase() === "designer atelier") return trimmed;
+
+  const baseSlug =
+    trimmed
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || `designer-${Date.now()}`;
+
+  const existingDesigners = await Designer.find({}).catch(() => []);
+  const matched = (existingDesigners || []).find(
+    (d) =>
+      (d.name && d.name.trim().toLowerCase() === trimmed.toLowerCase()) ||
+      (d.slug && d.slug === baseSlug) ||
+      (d.designerId && d.designerId.trim().toLowerCase() === trimmed.toLowerCase()),
+  );
+
+  if (matched) {
+    matched.totalPieces = (matched.totalPieces || 0) + 1;
+    await matched.save().catch(() => null);
+    return String(matched.name || trimmed).trim();
+  }
+
+  const usedSlugs = new Set((existingDesigners || []).map((d) => String(d.slug || "").trim()));
+  const usedIds = new Set((existingDesigners || []).map((d) => String(d.designerId || "").trim()));
+  let slug = baseSlug;
+  let idx = 2;
+  while (usedSlugs.has(slug)) {
+    slug = `${baseSlug}-${idx++}`;
+  }
+  let designerId = `des-${slug}`;
+  let idIdx = 2;
+  while (usedIds.has(designerId)) {
+    designerId = `des-${slug}-${idIdx++}`;
+  }
+
+  await Designer.create({
+    designerId,
+    name: trimmed,
+    slug,
+    type: "Indie Designer",
+    status: "Active",
+    totalPieces: 1,
+    livePieces: 0,
+    joinedAt: new Date().toISOString().split("T")[0],
+  });
+  await ensureDesignerEntry(trimmed).catch(() => null);
+  return trimmed;
+};
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -370,21 +430,9 @@ export const createSubmission = async (req, res) => {
       submissionData.photos = 0;
     }
 
-    // Expectations
+    // Expectations — only keep what the lister explicitly volunteered (never fabricate 20%/60% defaults)
     const origNum =
       parseFloat(String(submissionData.originalPrice || "").replace(/[^0-9.-]+/g, "")) || 0;
-    if (
-      !submissionData.askRent &&
-      (submissionData.intent === "Rent it" || submissionData.intent === "Open to both")
-    ) {
-      submissionData.askRent = `₹${Math.round(origNum * 0.2).toLocaleString("en-IN")}`;
-    }
-    if (
-      !submissionData.askSell &&
-      (submissionData.intent === "Sell it" || submissionData.intent === "Open to both")
-    ) {
-      submissionData.askSell = `₹${Math.round(origNum * 0.6).toLocaleString("en-IN")}`;
-    }
     submissionData.expectation = {
       rent: submissionData.askRent || null,
       sell: submissionData.askSell || null,
@@ -407,7 +455,29 @@ export const createSubmission = async (req, res) => {
       submissionData.status = "Pending";
     }
     if (!submissionData.assignedTo) {
-      submissionData.assignedTo = "Soumya";
+      submissionData.assignedTo = "Unassigned";
+    }
+    // Link authenticated customer via Bearer JWT if logged in while submitting
+    try {
+      const authHeader = String(req.headers.authorization || "");
+      if (authHeader.startsWith("Bearer ")) {
+        const token = authHeader.slice(7).trim();
+        const secret = process.env.JWT_SECRET || "hok_super_secret_key_123";
+        const decoded = jwt.verify(token, secret);
+        if (decoded?.id) {
+          const authCustomer = await Customer.findById(decoded.id).catch(() => null);
+          if (authCustomer) {
+            submissionData.customerId =
+              authCustomer.customerId || submissionData.customerId;
+            submissionData.customer_id = String(authCustomer._id);
+            if (authCustomer.email) {
+              submissionData.accountEmail = authCustomer.email;
+            }
+          }
+        }
+      }
+    } catch {
+      // Ignore invalid/expired token on public submission endpoint
     }
     submissionData.terms = {
       version: "LST-2026-01",
@@ -487,89 +557,13 @@ export const createSubmission = async (req, res) => {
       if (!submissionData.city) submissionData.city = listerObj.city;
     }
 
-    // Auto-create product draft if not existing
-    if (submissionData.piece && submissionData.designer) {
-      try {
-        const allProducts = await Product.find({});
-        const existingProduct = allProducts.find((p) => {
-          const pName = (p.name || p.data?.name || p.data?.title || "").toLowerCase();
-          const pDes = (p.designer || p.data?.designer || "").toLowerCase();
-          return (
-            pName === submissionData.piece.toLowerCase() &&
-            pDes === submissionData.designer.toLowerCase()
-          );
-        });
-
-        let productId = existingProduct
-          ? existingProduct.sku || existingProduct.id || existingProduct.productId
-          : null;
-
-        if (!existingProduct) {
-          const draftProductId = `HOK-PRD-${Date.now()}`;
-          const draftSku = await withSkuLock(async () => {
-            const allocatedSku = await generateNextUniqueSku(Product);
-            const newProduct = {
-              productId: draftProductId,
-              sku: allocatedSku,
-              status: "Draft",
-              listerId: finalListerId,
-              name: submissionData.piece,
-              designer: submissionData.designer,
-              category: submissionData.category,
-              color: submissionData.colour,
-              sizes: submissionData.size ? [submissionData.size] : [],
-              originalRetailPrice: origNum || undefined,
-              rentalPrice:
-                parseFloat(submissionData.askRent?.replace(/[^0-9.-]+/g, "")) ||
-                undefined,
-              listingPrice:
-                parseFloat(submissionData.askSell?.replace(/[^0-9.-]+/g, "")) ||
-                undefined,
-              condition: submissionData.conditionClaim,
-              images: (submissionData.media || []).map((m) => m.url).filter(Boolean),
-              data: {
-                name: submissionData.piece,
-                designer: submissionData.designer,
-              },
-            };
-            await Product.create(newProduct);
-            return allocatedSku;
-          });
-          productId = draftSku;
-        }
-
-        submissionData.sku = productId;
-      } catch (err) {
-        console.error("Error auto-creating product:", err);
-      }
-    }
-
-    // Update existing Designer piece count only if designer already exists in Admin Designers registry
-    // (Never auto-create unlisted designers in Admin Designers!)
+    // Defer Product creation, SKU allocation, and Designer registry entry until Admin explicitly approves.
     if (submissionData.designer) {
-      try {
-        const designerSlug = submissionData.designer
-          .toLowerCase()
-          .trim()
-          .replace(/[^a-z0-9]+/g, "-");
-        const existingDesigners = await Designer.find({});
-        const existing = existingDesigners.find(
-          (d) =>
-            (d.name &&
-              d.name.toLowerCase() === submissionData.designer.toLowerCase()) ||
-            (d.slug && d.slug === designerSlug) ||
-            (d.designerId &&
-              d.designerId.toLowerCase() ===
-                submissionData.designer.toLowerCase()),
-        );
-
-        if (existing) {
-          existing.totalPieces = (existing.totalPieces || 0) + 1;
-          await existing.save();
-        }
-      } catch (err) {
-        console.error("Error updating designer piece count:", err);
-      }
+      submissionData.designer = String(submissionData.designer).trim();
+    }
+    submissionData.sku = "";
+    if (submissionData.assessment && typeof submissionData.assessment === "object") {
+      submissionData.assessment = { ...submissionData.assessment, sku: "" };
     }
 
     const submission = new Submission(submissionData);
@@ -643,7 +637,18 @@ export const updateSubmission = async (req, res) => {
     if (!sub)
       return res.status(404).json({ message: "Submission not found" });
 
+    const isApproved = sub.decision?.what === "Approved";
+    if (!isApproved) {
+      delete updateData.sku;
+      if (updateData.assessment && typeof updateData.assessment === "object") {
+        updateData.assessment = { ...updateData.assessment, sku: "" };
+      }
+    }
+
     Object.assign(sub, updateData);
+    if (!isApproved) {
+      sub.sku = "";
+    }
     logSubmissionHistoryEntry(sub, "muted", "Worksheet details updated by Admin");
     await sub.save();
 
@@ -664,12 +669,20 @@ export const updateSubmission = async (req, res) => {
 export const updateSubmissionDecision = async (req, res) => {
   try {
     const { id } = req.params;
-    const { decision } = req.body;
+    const { decision, assessment: incomingAssessment } = req.body;
     const action = typeof decision === "object" ? (decision.what || decision.status) : decision;
     const normalizedAction = action === "Approved" ? "Approved" : action === "Rejected" ? "Rejected" : action === "Withdrawn" ? "Withdrawn" : action;
 
     const sub = await Submission.findOne({ $or: [{ subid: id }, { _id: id }] });
     if (!sub) return res.status(404).json({ message: "Submission not found" });
+
+    if (incomingAssessment && typeof incomingAssessment === "object") {
+      sub.assessment = {
+        ...(sub.assessment || {}),
+        ...incomingAssessment,
+        sku: sub.sku ? sub.sku : "",
+      };
+    }
 
     sub.decision = typeof decision === "object" ? decision : { what: normalizedAction, by: "Admin", on: new Date().toISOString() };
     sub.status = normalizedAction;
@@ -687,70 +700,151 @@ export const updateSubmissionDecision = async (req, res) => {
 
     // Link/update Product based on decision
     if (normalizedAction === "Approved") {
-      let linkedProduct = null;
-      if (sub.sku) {
-        linkedProduct = await Product.findOne({ $or: [{ sku: sub.sku }, { productId: sub.sku }] });
+      const canonicalDesigner = await ensureApprovedDesigner(sub.designer);
+      if (canonicalDesigner && canonicalDesigner !== sub.designer) {
+        sub.designer = canonicalDesigner;
       }
-      if (!linkedProduct && sub.piece) {
+
+      const origNum =
+        parseFloat(String(sub.originalPrice || "").replace(/[^0-9.-]+/g, "")) || 0;
+      const rawMode = String(sub.assessment?.mode || sub.intent || "").toLowerCase();
+      const listingModes = rawMode.includes("sell") || rawMode === "preloved"
+        ? ["PRELOVED"]
+        : rawMode.includes("rent it") || rawMode === "rental"
+          ? ["RENTAL"]
+          : ["RENTAL", "PRELOVED"];
+
+      const draftDesigner = canonicalDesigner || sub.designer || "";
+      const draftName = sub.assessment?.name || sub.piece || "Untitled Piece";
+      const draftSize = sub.assessment?.sizeLabel || sub.size || "Free Size";
+      const draftCondition = sub.assessment?.grade || sub.conditionClaim || "Pristine";
+
+      const acceptedRentalPct =
+        sub.assessment?.payoutPctRental !== undefined &&
+        sub.assessment?.payoutPctRental !== ""
+          ? Number(sub.assessment.payoutPctRental)
+          : undefined;
+      const acceptedResalePct =
+        sub.assessment?.payoutPctResale !== undefined &&
+        sub.assessment?.payoutPctResale !== ""
+          ? Number(sub.assessment.payoutPctResale)
+          : undefined;
+      const hasRentalPct =
+        acceptedRentalPct !== undefined && Number.isFinite(acceptedRentalPct);
+      const hasResalePct =
+        acceptedResalePct !== undefined && Number.isFinite(acceptedResalePct);
+
+      const acceptedPricing = {
+        originalRetailPrice:
+          Number(sub.assessment?.retailPrice) > 0
+            ? Number(sub.assessment.retailPrice)
+            : origNum || undefined,
+        rentalPrice:
+          Number(sub.assessment?.priceStd) > 0
+            ? Number(sub.assessment.priceStd)
+            : undefined,
+        extendedWindowPrice:
+          Number(sub.assessment?.priceExt) > 0
+            ? Number(sub.assessment.priceExt)
+            : undefined,
+        perDayRate:
+          Number(sub.assessment?.perDay) > 0
+            ? Number(sub.assessment.perDay)
+            : undefined,
+        minimumDurationDays:
+          Number(sub.assessment?.minDays) > 0
+            ? Number(sub.assessment.minDays)
+            : 4,
+        securityDeposit:
+          Number(sub.assessment?.deposit) > 0
+            ? Number(sub.assessment.deposit)
+            : undefined,
+        listingPrice:
+          Number(sub.assessment?.resalePrice) > 0
+            ? Number(sub.assessment.resalePrice)
+            : undefined,
+        minimumOffer:
+          Number(sub.assessment?.minOffer) > 0
+            ? Number(sub.assessment.minOffer)
+            : undefined,
+        payoutPercentage: hasRentalPct ? acceptedRentalPct : undefined,
+        resalePayoutPercentage: hasResalePct ? acceptedResalePct : undefined,
+        commissionRate:
+          listingModes.includes("PRELOVED") && hasResalePct
+            ? Math.max(0, 100 - acceptedResalePct)
+            : hasRentalPct
+              ? Math.max(0, 100 - acceptedRentalPct)
+              : undefined,
+      };
+      const pricingPayload = Object.fromEntries(
+        Object.entries(acceptedPricing).filter(([, v]) => v !== undefined),
+      );
+
+      let linkedProduct = null;
+      if (sub.sku && String(sub.sku).trim()) {
         linkedProduct = await Product.findOne({
-          listerId: sub.listerId,
-          name: sub.piece,
+          $or: [{ sku: sub.sku }, { productId: sub.sku }],
         });
       }
 
       if (linkedProduct) {
-        linkedProduct.status = "Live";
-        if (sub.media && sub.media.length > 0 && (!linkedProduct.images || linkedProduct.images.length === 0)) {
+        linkedProduct.name = draftName;
+        linkedProduct.designer = draftDesigner;
+        linkedProduct.sizes = [draftSize];
+        linkedProduct.listingModes = listingModes;
+        linkedProduct.condition = draftCondition || linkedProduct.condition || "Pristine";
+        Object.assign(linkedProduct, pricingPayload);
+        if (
+          sub.media &&
+          sub.media.length > 0 &&
+          (!linkedProduct.images || linkedProduct.images.length === 0)
+        ) {
           linkedProduct.images = sub.media.map((m) => m.url || m).filter(Boolean);
         }
         await linkedProduct.save();
-      } else if (sub.piece && sub.designer) {
-        // Auto-create live product if not found
-        const liveProductId = `HOK-PRD-${Date.now()}`;
-        const origNum = parseFloat(String(sub.originalPrice || "").replace(/[^0-9.-]+/g, "")) || 0;
-        const liveSku = await withSkuLock(async () => {
-          const skuRes = await resolveUniqueSku(Product, sub.sku, {
-            allowAutoBump: true,
-          });
-          const allocatedSku =
-            skuRes.sku || (await generateNextUniqueSku(Product));
-          await Product.create({
-            productId: liveProductId,
-            sku: allocatedSku,
-            status: "Live",
-            listerId: sub.listerId,
-            name: sub.piece,
-            designer: sub.designer,
-            category: sub.category || "Designer Piece",
-            color: sub.colour || "Multi",
-            sizes: sub.size ? [sub.size] : ["Free Size"],
-            originalRetailPrice: origNum || undefined,
-            rentalPrice: parseFloat(String(sub.askRent || "").replace(/[^0-9.-]+/g, "")) || Math.round(origNum * 0.2) || 4500,
-            listingPrice: parseFloat(String(sub.askSell || "").replace(/[^0-9.-]+/g, "")) || Math.round(origNum * 0.6) || 18000,
-            condition: sub.conditionClaim || "Pristine",
-            images: (sub.media || []).map((m) => m.url || m).filter(Boolean),
-            data: {
-              name: sub.piece,
-              designer: sub.designer,
-            },
-          });
-          return allocatedSku;
-        });
-        sub.sku = liveSku;
+
+        const preservedSku = linkedProduct.sku || sub.sku || "";
+        sub.sku = preservedSku;
+        sub.assessment = { ...(sub.assessment || {}), sku: preservedSku };
         await sub.save();
+        global.__webProductsCache = null;
+        global.__webFiltersCache = null;
+      } else if (sub.piece) {
+        const draftProductId = `HOK-PRD-${Date.now()}`;
+
+        const allocatedSku = await withSkuLock(async () => {
+          const nextSku = await generateNextUniqueSku(Product);
+          await Product.create({
+            productId: draftProductId,
+            sku: nextSku,
+            status: "Draft",
+            listerId: sub.listerId || "LST-GENERAL",
+            name: draftName,
+            designer: draftDesigner,
+            category: sub.category || "Designer Piece",
+            color: sub.colour || "",
+            sizes: [draftSize],
+            listingModes,
+            condition: draftCondition,
+            images: (sub.media || []).map((m) => m.url || m).filter(Boolean),
+            ...pricingPayload,
+          });
+          await advanceSkuCounterForSku(nextSku);
+          return nextSku;
+        });
+
+        sub.sku = allocatedSku;
+        sub.assessment = { ...(sub.assessment || {}), sku: allocatedSku };
+        await sub.save();
+        global.__webProductsCache = null;
+        global.__webFiltersCache = null;
       }
     } else if (normalizedAction === "Rejected" || normalizedAction === "Withdrawn") {
-      // De-activate any linked products
-      if (sub.sku) {
+      // De-activate any already-linked product (never touch unrelated products when sub.sku is empty)
+      if (sub.sku && String(sub.sku).trim()) {
         await Product.updateMany(
           { $or: [{ sku: sub.sku }, { productId: sub.sku }] },
-          { $set: { status: "Draft" } }
-        );
-      }
-      if (sub.listerId && sub.piece) {
-        await Product.updateMany(
-          { listerId: sub.listerId, name: sub.piece },
-          { $set: { status: "Draft" } }
+          { $set: { status: "Draft" } },
         );
       }
     }
@@ -901,15 +995,15 @@ export const replySubmissionInfo = async (req, res) => {
 
 export const getAssignees = async (req, res) => {
   try {
-    const assignees = await Submission.distinct("assignedTo");
-    const validAssignees = assignees.filter(
-      (a) => a != null && a.trim() !== "" && a !== "Unassigned",
+    const members = await TeamMember.find({});
+    const validAssignees = Array.from(
+      new Set(
+        (members || [])
+          .filter((m) => m.status === "Active" || m.status === "Invited")
+          .map((m) => String(m.shownOnRecordsAs || "").trim())
+          .filter(Boolean),
+      ),
     );
-
-    // Add default LYP assignees if they aren't already in the DB
-    if (!validAssignees.includes("Soumya")) validAssignees.push("Soumya");
-    if (!validAssignees.includes("Operations Team"))
-      validAssignees.push("Operations Team");
 
     res.json({ data: validAssignees });
   } catch (err) {

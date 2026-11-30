@@ -1,5 +1,26 @@
 import React, { useState } from "react";
+import toast from "react-hot-toast";
 import "../../../styles/Auth/ui/GoogleButton.css";
+
+const waitForGoogleOAuth = async (timeoutMs = 5000) => {
+  if (typeof window === "undefined") return false;
+  if (window.google?.accounts?.oauth2) return true;
+
+  if (!document.querySelector('script[src*="accounts.google.com/gsi/client"]')) {
+    const script = document.createElement("script");
+    script.src = "https://accounts.google.com/gsi/client";
+    script.async = true;
+    script.defer = true;
+    document.head.appendChild(script);
+  }
+
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (window.google?.accounts?.oauth2) return true;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return Boolean(window.google?.accounts?.oauth2);
+};
 
 const GoogleButton = ({ onClick, onSuccess, marginTop = "10px", mobile = "" }) => {
   const [isLoading, setIsLoading] = useState(false);
@@ -18,93 +39,100 @@ const GoogleButton = ({ onClick, onSuccess, marginTop = "10px", mobile = "" }) =
     }
 
     try {
-      const googleClientId = import.meta.env?.VITE_GOOGLE_CLIENT_ID;
+      const googleClientId = String(import.meta.env?.VITE_GOOGLE_CLIENT_ID || "").trim();
       const isRealGoogleClient =
-        googleClientId &&
+        Boolean(googleClientId) &&
         !googleClientId.includes("1084224792694") &&
         !googleClientId.includes("hok-luxury") &&
         googleClientId.endsWith(".apps.googleusercontent.com");
 
-      // 1. Official Google OAuth 2.0 Popup (Active when real registered Google Client ID is provided)
-      if (typeof window !== "undefined" && window.google?.accounts?.oauth2 && isRealGoogleClient) {
-        try {
-          const tokenClient = window.google.accounts.oauth2.initTokenClient({
-            client_id: googleClientId,
-            scope: "email profile openid",
-            callback: async (tokenResponse) => {
-              if (tokenResponse?.access_token) {
-                try {
-                  const userRes = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
-                    headers: { Authorization: `Bearer ${tokenResponse.access_token}` },
-                  });
-                  const googleProfile = await userRes.json();
-
-                  const res = await fetch("/api/customer/auth/google", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                      email: googleProfile.email,
-                      name: googleProfile.name,
-                      googleId: googleProfile.sub,
-                      phone: mobile,
-                      mobile: mobile,
-                    }),
-                  });
-
-                  const data = await res.json();
-                  if (data.success && data.data) {
-                    const authStore = (await import("../../../store/authStore")).default;
-                    authStore.getState().login(data.data, data.data.token);
-                    if (onSuccess) onSuccess(data.data);
-                  }
-                } catch (fetchErr) {
-                  console.error("Error fetching Google profile:", fetchErr);
-                } finally {
-                  setIsLoading(false);
-                }
-              } else {
-                setIsLoading(false);
-              }
-            },
-          });
-
-          tokenClient.requestAccessToken({ prompt: "select_account" });
-          return;
-        } catch (oauthErr) {
-          console.warn("Google OAuth popup fallback:", oauthErr.message);
-        }
+      if (!isRealGoogleClient) {
+        toast.error("Google Sign-In is not configured. Please check VITE_GOOGLE_CLIENT_ID.");
+        setIsLoading(false);
+        return;
       }
 
-      // 2. Seamless Google Sign-In fallback
-      const googleEmail = "monikabarde15@gmail.com";
-      const googleName = "Monika Barde";
+      const gsiReady = await waitForGoogleOAuth(5000);
+      if (!gsiReady || !window.google?.accounts?.oauth2) {
+        toast.error(
+          "Google Sign-In could not load in this private window. Please disable strict tracker blocking for this site or sign in with Email / OTP.",
+        );
+        setIsLoading(false);
+        return;
+      }
 
-      const res = await fetch("/api/customer/auth/google", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: googleEmail,
-          name: googleName,
-          googleId: `google_${Date.now()}`,
-          phone: mobile,
-          mobile: mobile,
-        }),
+      const tokenClient = window.google.accounts.oauth2.initTokenClient({
+        client_id: googleClientId,
+        scope: "email profile openid",
+        error_callback: (err) => {
+          setIsLoading(false);
+          if (err?.type === "popup_failed_to_open") {
+            toast.error(
+              "Popup was blocked by your browser. Please allow popups for this site and try again.",
+            );
+          } else if (err?.type !== "popup_closed") {
+            toast.error("Google Sign-In could not complete. Please try again.");
+          }
+        },
+        callback: async (tokenResponse) => {
+          if (tokenResponse?.error || !tokenResponse?.access_token) {
+            toast.error(
+              tokenResponse?.error_description || "Google sign-in was cancelled or failed.",
+            );
+            setIsLoading(false);
+            return;
+          }
+
+          try {
+            let googleProfile = null;
+            try {
+              const userRes = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
+                headers: { Authorization: `Bearer ${tokenResponse.access_token}` },
+              });
+              if (userRes.ok) {
+                googleProfile = await userRes.json();
+              }
+            } catch (profileErr) {
+              // Non-fatal: backend will resolve userinfo via accessToken if private tracking protection blocks client fetch
+              console.warn("Client Google userinfo fetch fallback:", profileErr?.message);
+            }
+
+            const res = await fetch("/api/customer/auth/google", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                accessToken: tokenResponse.access_token,
+                email: googleProfile?.email || "",
+                name: googleProfile?.name || "",
+                googleId: googleProfile?.sub || "",
+                phone: mobile,
+                mobile: mobile,
+              }),
+            });
+
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && data?.success && data?.data) {
+              const authStore = (await import("../../../store/authStore")).default;
+              authStore.getState().login(data.data, data.data.token);
+              if (onSuccess) onSuccess(data.data);
+            } else {
+              toast.error(
+                data?.message || "Failed to complete Google sign-in. Please try again.",
+              );
+            }
+          } catch (fetchErr) {
+            console.error("Error completing Google authentication:", fetchErr);
+            toast.error("Network error during Google authentication.");
+          } finally {
+            setIsLoading(false);
+          }
+        },
       });
 
-      const data = await res.json();
-      if (data.success && data.data) {
-        const authStore = (await import("../../../store/authStore")).default;
-        authStore.getState().login(data.data, data.data.token);
-        if (onSuccess) {
-          onSuccess(data.data);
-        }
-      } else {
-        alert(data.message || "Failed to authenticate with Google.");
-      }
+      tokenClient.requestAccessToken({ prompt: "select_account" });
     } catch (err) {
       console.error("Google auth error:", err);
-      alert("Network error during Google authentication.");
-    } finally {
+      toast.error("Network error during Google authentication.");
       setIsLoading(false);
     }
   };

@@ -2,6 +2,7 @@ import jwt from "jsonwebtoken";
 import Admin from "../models/Admin.js";
 import Customer from "../models/Customer.js";
 import { resolveAdminContext } from "../services/teamPermissionsService.js";
+import { findAdminBySessionToken } from "../services/adminSessionService.js";
 import {
   DECISION_BY_ID,
   SECTION_BY_ID,
@@ -134,7 +135,19 @@ export const requireAdminAuth = async (req, res, next) => {
       });
     }
 
-    const admin = await Admin.findOne({ sessionToken: token });
+    let admin = null;
+    try {
+      admin = await findAdminBySessionToken(token);
+    } catch (dbErr) {
+      if (dbErr?.isTransientDbError) {
+        return res.status(503).json({
+          success: false,
+          transient: true,
+          message: "Database temporarily unreachable. Please retry.",
+        });
+      }
+      throw dbErr;
+    }
     if (!admin) {
       return res.status(401).json({
         success: false,
@@ -179,7 +192,19 @@ export const requireAuth = async (req, res, next) => {
     }
 
     // Try Admin session token lookup first
-    const admin = await Admin.findOne({ sessionToken: token });
+    let admin = null;
+    try {
+      admin = await findAdminBySessionToken(token);
+    } catch (dbErr) {
+      if (dbErr?.isTransientDbError) {
+        return res.status(503).json({
+          success: false,
+          transient: true,
+          message: "Database temporarily unreachable. Please retry.",
+        });
+      }
+      throw dbErr;
+    }
     if (admin) {
       const check = await attachAdminPermissions(req, admin);
       if (check.blockedStatus) {

@@ -24,6 +24,7 @@ import "./styles/SubmissionRecord.css";
 interface SubmissionRecordProps {
   submission: Submission;
   onUpdate: () => void;
+  onLocalChange?: (patch: Partial<Submission>) => void;
   onNavigate: (id: string) => void;
   hasPrev: boolean;
   hasNext: boolean;
@@ -36,6 +37,7 @@ interface SubmissionRecordProps {
 export const SubmissionRecord: React.FC<SubmissionRecordProps> = ({
   submission,
   onUpdate,
+  onLocalChange,
   onNavigate,
   hasPrev,
   hasNext,
@@ -112,7 +114,11 @@ export const SubmissionRecord: React.FC<SubmissionRecordProps> = ({
 
           {isUndecided && (
             <>
-              <WorksheetCard submission={submission} onUpdate={onUpdate} />
+              <WorksheetCard
+                submission={submission}
+                onUpdate={onUpdate}
+                onLocalChange={(assessment) => onLocalChange?.({ assessment })}
+              />
 
               {isAwaitingReply && (
                 <AwaitingBanner
@@ -135,6 +141,7 @@ export const SubmissionRecord: React.FC<SubmissionRecordProps> = ({
                     await submissionService.approveSubmission(
                       submission.subid,
                       getSignedByLabel(),
+                      submission.assessment,
                     );
                     toast.success("Submission approved successfully!");
                     handleActionSuccess();

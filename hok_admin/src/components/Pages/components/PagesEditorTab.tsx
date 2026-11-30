@@ -28,6 +28,8 @@ import {
   Download,
   Loader2,
   Layers,
+  Calculator,
+  Search,
 } from 'lucide-react';
 import {
   DEFAULT_PAGE_STYLE,
@@ -45,20 +47,44 @@ import {
 import { PageCardData } from '../types';
 import { RichWordEditor } from './RichWordEditor';
 import {
+  enhanceDynamicRichHtml,
   sanitizeRichHtmlAdmin,
   importStructuredPageFromIframe,
 } from '../utils/sanitizeRichHtml';
+import './PagesEditorEffects.css';
 
-export type DynamicBlockType = 'rich' | 'table' | 'faq' | 'tabs';
+export type DynamicBlockType = 'rich' | 'table' | 'faq' | 'tabs' | 'calculator';
 export type DynamicTabStyle = 'pill' | 'letters' | 'underline';
+export type DynamicBlockAnimation = 'fade-up' | 'fade-in' | 'slide-left' | 'scale-in' | 'none';
 
 export interface DynamicTableRow {
   id: string;
   label: string;
   col1Title: string;
   col1Note: string;
+  col1TargetId?: string;
+  col1IsNa?: boolean;
   col2Title?: string;
   col2Note?: string;
+  col2TargetId?: string;
+  col2IsNa?: boolean;
+}
+
+export interface DynamicCalculatorConfig {
+  rentalTabLabel: string;
+  rentalLead: string;
+  rentalWindowPrice: number;
+  rentalDailyRate: number;
+  rentalGstPct: number;
+  rentalDepositAmount: number;
+  rentalNote: string;
+  rentalDepositNote: string;
+  prelovedTabLabel: string;
+  prelovedLead: string;
+  prelovedListPrice: number;
+  prelovedOfferPrice: number;
+  prelovedGstPct: number;
+  prelovedNote: string;
 }
 
 export interface DynamicFaqItem {
@@ -77,6 +103,29 @@ export interface DynamicTabItem {
   contentHtml: string;
 }
 
+export interface DynamicPageSide {
+  id: string;
+  eyebrow: string;
+  title: string;
+  shortLabel: string;
+  bgGradient?: string;
+  countLabel?: string;
+  dotColor?: string;
+  showArch?: boolean;
+  isHiddenCard?: boolean;
+  sectionKicker?: string;
+  sectionTitle?: string;
+  sectionItalicWord?: string;
+  sectionSubtitle?: string;
+}
+
+export interface DynamicPopularLink {
+  id: string;
+  label: string;
+  targetId: string;
+  side?: string;
+}
+
 export interface DynamicPageBlock {
   id: string;
   type: DynamicBlockType;
@@ -84,6 +133,15 @@ export interface DynamicPageBlock {
   heading: string;
   subtitle?: string;
   hidden?: boolean;
+  animation?: DynamicBlockAnimation;
+  side?: string;
+  sectionNumber?: string;
+  barLabel?: string;
+  isLedgerCard?: boolean;
+  footText?: string;
+  footLinkText?: string;
+  footLinkTarget?: string;
+  calculator?: DynamicCalculatorConfig;
   htmlContent?: string;
   columnsCount?: 2 | 3;
   col1Header?: string;
@@ -94,12 +152,26 @@ export interface DynamicPageBlock {
   introHtml?: string;
   footerHtml?: string;
   tabs?: DynamicTabItem[];
+  showRentalPlanner?: boolean;
+  careNoteHtml?: string;
 }
 
 export interface DynamicPagePayload {
   published: boolean;
   publishedAt?: string;
   fullBleed?: boolean;
+  enableAnimations?: boolean;
+  showScrollProgress?: boolean;
+  heroItalicWord?: string;
+  enableSearch?: boolean;
+  searchPlaceholder?: string;
+  popularLinks?: DynamicPopularLink[];
+  enableSectionBar?: boolean;
+  sides?: DynamicPageSide[];
+  sidesStyle?: 'bar' | 'arch-cards';
+  sidesLabel?: string;
+  faqLayout?: 'accordion' | 'split-reading';
+  showFloatingWhatsApp?: boolean;
   eyebrow: string;
   title: string;
   subtitle: string;
@@ -216,7 +288,7 @@ export const PagesEditorTab: React.FC<PagesEditorTabProps> = ({
       .then((list) => {
         if (mounted && Array.isArray(list)) setDbPages(list);
       })
-      .catch(() => {});
+      .catch(() => { });
     return () => {
       mounted = false;
     };
@@ -281,6 +353,22 @@ export const PagesEditorTab: React.FC<PagesEditorTabProps> = ({
   const [previewOpenFaqIds, setPreviewOpenFaqIds] = useState<Record<string, boolean>>({});
   const [activeEditorTabByBlock, setActiveEditorTabByBlock] = useState<Record<string, string>>({});
   const [previewActiveTabByBlock, setPreviewActiveTabByBlock] = useState<Record<string, string>>({});
+  const [previewSide, setPreviewSide] = useState<string>('pay');
+  const [previewSplitSecId, setPreviewSplitSecId] = useState<string>('');
+  const [previewSplitQId, setPreviewSplitQId] = useState<string>('');
+  const [previewSplitVotes, setPreviewSplitVotes] = useState<Record<string, 'yes' | 'no'>>({});
+  const [previewPlanDate, setPreviewPlanDate] = useState<string>(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 30);
+    return d.toISOString().split('T')[0];
+  });
+  const [previewPlanDays, setPreviewPlanDays] = useState<4 | 7>(4);
+  const [previewSearchQuery, setPreviewSearchQuery] = useState('');
+  const [previewCalcTab, setPreviewCalcTab] = useState<'rental' | 'preloved'>('rental');
+  const [previewRentalDays, setPreviewRentalDays] = useState<'one' | 'two' | 'three'>('two');
+  const [previewPrelovedChoice, setPreviewPrelovedChoice] = useState<'list' | 'offer'>('list');
+  const [previewFlashId, setPreviewFlashId] = useState<string>('');
+  const [previewMobileCol, setPreviewMobileCol] = useState<0 | 1>(0);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -308,18 +396,179 @@ export const PagesEditorTab: React.FC<PagesEditorTabProps> = ({
         const savedDyn = savedSettings?.dynamicPage;
         if (savedDyn && typeof savedDyn === 'object') {
           const blocks: DynamicPageBlock[] = Array.isArray(savedDyn.blocks) ? savedDyn.blocks : [];
+          const loadedSides = Array.isArray(savedDyn.sides) ? savedDyn.sides : undefined;
+          const isLegacyFlatPricing =
+            selectedSlug === 'pricing-fees' &&
+            (!loadedSides || loadedSides.length === 0) &&
+            blocks.some(
+              (b) =>
+                b.type === 'rich' &&
+                /what you pay|every charge,\s*at a glance|your order,\s*in\s*numbers/i.test(
+                  String(b.htmlContent || ''),
+                ),
+            );
+
+          if (isLegacyFlatPricing) {
+            const tpl = getEditorialTemplateForPage('pricing-fees', 'Pricing & Fees');
+            if (tpl) {
+              const mergedStyle: PageStyleConfig = {
+                ...DEFAULT_PAGE_STYLE,
+                ...(tpl.style || {}),
+                ...(savedSettings?.style || {}),
+              };
+              const upgradedDyn: DynamicPagePayload = {
+                published: Boolean(savedDyn.published),
+                publishedAt: savedDyn.publishedAt,
+                fullBleed: Boolean(tpl.fullBleed),
+                enableAnimations: tpl.enableAnimations !== false,
+                showScrollProgress: tpl.showScrollProgress !== false,
+                heroItalicWord: tpl.heroItalicWord,
+                enableSearch: Boolean(tpl.enableSearch),
+                searchPlaceholder: tpl.searchPlaceholder,
+                popularLinks: tpl.popularLinks,
+                enableSectionBar: Boolean(tpl.enableSectionBar),
+                sides: tpl.sides,
+                showFloatingWhatsApp: Boolean(tpl.showFloatingWhatsApp),
+                eyebrow: tpl.eyebrow,
+                title: tpl.title,
+                subtitle: tpl.subtitle,
+                blocks: tpl.blocks,
+              };
+              const nextSettings = {
+                ...savedSettings,
+                style: mergedStyle,
+                dynamicPage: upgradedDyn,
+              };
+              setRawSettings(nextSettings);
+              setStyleConfig(mergedStyle);
+              setDynamicPage(upgradedDyn);
+              setPreviewSide(upgradedDyn.sides?.[0]?.id || 'pay');
+              setPreviewSearchQuery('');
+              setPreviewFlashId('');
+              setOpenBlocks(upgradedDyn.blocks[0]?.id ? { [upgradedDyn.blocks[0].id]: true } : {});
+              setOpenFaqIds({});
+              setPreviewOpenFaqIds({});
+              setActiveEditorTabByBlock({});
+              setPreviewActiveTabByBlock({});
+              setIsDirty(false);
+              try {
+                await savePageContent(selectedSlug, {
+                  title: 'Pricing & Fees',
+                  settings: nextSettings,
+                });
+                if (mounted) {
+                  setRawSettings(nextSettings);
+                  setIsDirty(false);
+                }
+                toast.success('Pricing & Fees upgraded with interactive tabs & calculator');
+              } catch (persistErr) {
+                console.warn('[PagesEditorTab] pricing-fees auto-upgrade save error:', persistErr);
+              }
+              return;
+            }
+          }
+
+          const isLegacyFlatSeller =
+            selectedSlug === 'seller-guidelines' &&
+            !blocks.some((b) => b.type === 'faq') &&
+            blocks.some(
+              (b) =>
+                b.type === 'rich' &&
+                /guidelines chapters navigation|two ways to list|keep it with you|before your piece goes live|when your piece is sold/i.test(
+                  String(b.htmlContent || ''),
+                ),
+            );
+
+          if (isLegacyFlatSeller) {
+            const tpl = getEditorialTemplateForPage('seller-guidelines', 'Seller Guidelines');
+            if (tpl) {
+              const mergedStyle: PageStyleConfig = {
+                ...DEFAULT_PAGE_STYLE,
+                ...(tpl.style || {}),
+                ...(savedSettings?.style || {}),
+              };
+              const upgradedDyn: DynamicPagePayload = {
+                published: Boolean(savedDyn.published),
+                publishedAt: savedDyn.publishedAt,
+                fullBleed: Boolean(tpl.fullBleed),
+                enableAnimations: tpl.enableAnimations !== false,
+                showScrollProgress: tpl.showScrollProgress !== false,
+                heroItalicWord: tpl.heroItalicWord,
+                enableSearch: Boolean(tpl.enableSearch),
+                searchPlaceholder: tpl.searchPlaceholder,
+                popularLinks: tpl.popularLinks,
+                enableSectionBar: Boolean(tpl.enableSectionBar),
+                sides: tpl.sides,
+                showFloatingWhatsApp: Boolean(tpl.showFloatingWhatsApp),
+                eyebrow: tpl.eyebrow,
+                title: tpl.title,
+                subtitle: tpl.subtitle,
+                blocks: tpl.blocks,
+              };
+              const nextSettings = {
+                ...savedSettings,
+                style: mergedStyle,
+                dynamicPage: upgradedDyn,
+              };
+              setRawSettings(nextSettings);
+              setStyleConfig(mergedStyle);
+              setDynamicPage(upgradedDyn);
+              setPreviewSide('pay');
+              setPreviewSearchQuery('');
+              setPreviewFlashId('');
+              setOpenBlocks(upgradedDyn.blocks[0]?.id ? { [upgradedDyn.blocks[0].id]: true } : {});
+              setOpenFaqIds({});
+              setPreviewOpenFaqIds({});
+              setActiveEditorTabByBlock({});
+              setPreviewActiveTabByBlock({});
+              setIsDirty(false);
+              try {
+                await savePageContent(selectedSlug, {
+                  title: 'Seller Guidelines',
+                  settings: nextSettings,
+                });
+                if (mounted) {
+                  setRawSettings(nextSettings);
+                  setIsDirty(false);
+                }
+                toast.success('Seller Guidelines upgraded with interactive chapters & FAQs');
+              } catch (persistErr) {
+                console.warn('[PagesEditorTab] seller-guidelines auto-upgrade save error:', persistErr);
+              }
+              return;
+            }
+          }
+
           setDynamicPage({
             published: Boolean(savedDyn.published),
             publishedAt: savedDyn.publishedAt,
             fullBleed: Boolean(savedDyn.fullBleed),
+            enableAnimations: savedDyn.enableAnimations !== false,
+            showScrollProgress: savedDyn.showScrollProgress !== false,
+            heroItalicWord: savedDyn.heroItalicWord ? String(savedDyn.heroItalicWord) : undefined,
+            enableSearch: Boolean(savedDyn.enableSearch),
+            searchPlaceholder: savedDyn.searchPlaceholder ? String(savedDyn.searchPlaceholder) : undefined,
+            popularLinks: Array.isArray(savedDyn.popularLinks) ? savedDyn.popularLinks : undefined,
+            enableSectionBar: Boolean(savedDyn.enableSectionBar),
+            sides: loadedSides,
+            sidesStyle: savedDyn.sidesStyle === 'arch-cards' ? 'arch-cards' : undefined,
+            sidesLabel: savedDyn.sidesLabel ? String(savedDyn.sidesLabel) : undefined,
+            faqLayout: savedDyn.faqLayout === 'split-reading' ? 'split-reading' : 'accordion',
+            showFloatingWhatsApp: Boolean(savedDyn.showFloatingWhatsApp),
             eyebrow: String(savedDyn.eyebrow || ''),
             title: String(savedDyn.title || ''),
             subtitle: String(savedDyn.subtitle || ''),
             blocks,
           });
+          setPreviewSide(loadedSides?.[0]?.id || 'pay');
+          setPreviewSearchQuery('');
+          setPreviewFlashId('');
           setOpenBlocks(blocks[0]?.id ? { [blocks[0].id]: true } : {});
         } else {
           setDynamicPage({ ...EMPTY_DYNAMIC_PAGE });
+          setPreviewSide('pay');
+          setPreviewSearchQuery('');
+          setPreviewFlashId('');
           setOpenBlocks({});
         }
         setOpenFaqIds({});
@@ -410,6 +659,37 @@ export const PagesEditorTab: React.FC<PagesEditorTabProps> = ({
       };
       setActiveEditorTabByBlock((prev) => ({ ...prev, [id]: t1 }));
       setPreviewActiveTabByBlock((prev) => ({ ...prev, [id]: t1 }));
+    } else if (type === 'calculator') {
+      newBlock = {
+        id,
+        type: 'calculator',
+        cardLabel: 'In Numbers — Worked Examples',
+        heading: 'Your order, in numbers',
+        subtitle:
+          'One rental and one preloved piece, added up line by line. Every piece shows its own prices before you book or buy.',
+        side: dynamicPage.sides?.[0]?.id || 'all',
+        barLabel: 'In numbers',
+        calculator: {
+          rentalTabLabel: 'A rental',
+          rentalLead:
+            'A bridal lehenga priced at ₹18,000 for its standard window of 3 days, with a daily rate of ₹3,500 and a deposit of ₹20,000.',
+          rentalWindowPrice: 18000,
+          rentalDailyRate: 3500,
+          rentalGstPct: 18,
+          rentalDepositAmount: 20000,
+          rentalNote:
+            'If it comes back after its Return Date, each late day costs ₹3,500 plus GST, exactly like an extra day.',
+          rentalDepositNote:
+            'Returned within 3 to 5 business days of inspection, to the account it came from.',
+          prelovedTabLabel: 'A preloved piece',
+          prelovedLead:
+            'A designer saree listed at ₹60,000, on which an offer of ₹54,000 has been accepted.',
+          prelovedListPrice: 60000,
+          prelovedOfferPrice: 54000,
+          prelovedGstPct: 5,
+          prelovedNote: 'No deposit, and nothing more to pay once it is yours.',
+        },
+      };
     } else {
       const firstQId = `faq_${Date.now()}`;
       newBlock = {
@@ -489,9 +769,9 @@ export const PagesEditorTab: React.FC<PagesEditorTabProps> = ({
       blocks: prev.blocks.map((b) =>
         b.id === blockId
           ? {
-              ...b,
-              rows: (b.rows || []).map((r) => (r.id === rowId ? { ...r, ...patch } : r)),
-            }
+            ...b,
+            rows: (b.rows || []).map((r) => (r.id === rowId ? { ...r, ...patch } : r)),
+          }
           : b,
       ),
     }));
@@ -535,9 +815,9 @@ export const PagesEditorTab: React.FC<PagesEditorTabProps> = ({
       blocks: prev.blocks.map((b) =>
         b.id === blockId
           ? {
-              ...b,
-              items: (b.items || []).map((q) => (q.id === qId ? { ...q, ...patch } : q)),
-            }
+            ...b,
+            items: (b.items || []).map((q) => (q.id === qId ? { ...q, ...patch } : q)),
+          }
           : b,
       ),
     }));
@@ -582,9 +862,9 @@ export const PagesEditorTab: React.FC<PagesEditorTabProps> = ({
       blocks: prev.blocks.map((b) =>
         b.id === blockId
           ? {
-              ...b,
-              tabs: (b.tabs || []).map((t) => (t.id === tabId ? { ...t, ...patch } : t)),
-            }
+            ...b,
+            tabs: (b.tabs || []).map((t) => (t.id === tabId ? { ...t, ...patch } : t)),
+          }
           : b,
       ),
     }));
@@ -691,7 +971,12 @@ export const PagesEditorTab: React.FC<PagesEditorTabProps> = ({
 
     setImporting(true);
     try {
-      if (activeTarget.isCustom || activeTarget.slug === 'about') {
+      if (
+        activeTarget.isCustom ||
+        activeTarget.slug === 'about' ||
+        activeTarget.slug === 'pricing-fees' ||
+        activeTarget.slug === 'seller-guidelines'
+      ) {
         const tpl = getEditorialTemplateForPage(activeTarget.slug, activeTarget.title);
         const nextStyle: PageStyleConfig = {
           ...DEFAULT_PAGE_STYLE,
@@ -700,6 +985,15 @@ export const PagesEditorTab: React.FC<PagesEditorTabProps> = ({
         const nextDynamicPage: DynamicPagePayload = {
           ...dynamicPage,
           fullBleed: Boolean(tpl.fullBleed),
+          enableAnimations: tpl.enableAnimations !== false,
+          showScrollProgress: tpl.showScrollProgress !== false,
+          heroItalicWord: tpl.heroItalicWord,
+          enableSearch: Boolean(tpl.enableSearch),
+          searchPlaceholder: tpl.searchPlaceholder,
+          popularLinks: tpl.popularLinks,
+          enableSectionBar: Boolean(tpl.enableSectionBar),
+          sides: tpl.sides,
+          showFloatingWhatsApp: Boolean(tpl.showFloatingWhatsApp),
           eyebrow: tpl.eyebrow,
           title: tpl.title,
           subtitle: tpl.subtitle,
@@ -713,6 +1007,9 @@ export const PagesEditorTab: React.FC<PagesEditorTabProps> = ({
 
         setDynamicPage(nextDynamicPage);
         setStyleConfig(nextStyle);
+        setPreviewSide(tpl.sides?.[0]?.id || 'pay');
+        setPreviewSearchQuery('');
+        setPreviewFlashId('');
         setOpenBlocks(tpl.blocks[0]?.id ? { [tpl.blocks[0].id]: true } : {});
         setOpenFaqIds({});
         setPreviewOpenFaqIds({});
@@ -728,15 +1025,14 @@ export const PagesEditorTab: React.FC<PagesEditorTabProps> = ({
           setIsDirty(false);
           onPageSaved?.(selectedSlug);
           toast.success(
-            `Imported & saved "${activeTarget.title}" UI with colors & fonts (${tpl.blocks.length} sections)${
-              nextDynamicPage.published ? ' — live site updated!' : ' — click Publish when ready to go live.'
+            `Imported & saved "${activeTarget.title}" UI with colors & fonts (${tpl.blocks.length} sections)${nextDynamicPage.published ? ' — live site updated!' : ' — click Publish when ready to go live.'
             }`,
           );
         } catch (saveErr: any) {
           setIsDirty(true);
           toast.error(
             saveErr?.message ||
-              'Imported UI into editor, but failed to auto-save to database. Click Save Draft.',
+            'Imported UI into editor, but failed to auto-save to database. Click Save Draft.',
           );
         }
         return;
@@ -749,8 +1045,18 @@ export const PagesEditorTab: React.FC<PagesEditorTabProps> = ({
         cardLabel: b.cardLabel,
         heading: b.heading,
         subtitle: b.subtitle,
+        side: b.side,
+        sectionNumber: b.sectionNumber,
+        barLabel: b.barLabel,
+        animation: b.animation || 'fade-up',
         htmlContent: b.htmlContent,
         items: b.items,
+        tabStyle: b.tabStyle,
+        introHtml: b.introHtml,
+        footerHtml: b.footerHtml,
+        tabs: b.tabs,
+        showRentalPlanner: b.showRentalPlanner,
+        careNoteHtml: b.careNoteHtml,
       }));
 
       const nextStyle: PageStyleConfig = {
@@ -760,6 +1066,18 @@ export const PagesEditorTab: React.FC<PagesEditorTabProps> = ({
       };
       const nextDynamicPage: DynamicPagePayload = {
         ...dynamicPage,
+        enableAnimations: true,
+        showScrollProgress: true,
+        heroItalicWord: imported.heroItalicWord,
+        enableSearch: Boolean(imported.enableSearch),
+        searchPlaceholder: imported.searchPlaceholder,
+        popularLinks: imported.popularLinks,
+        enableSectionBar: Boolean(imported.enableSectionBar),
+        sides: imported.sides,
+        sidesStyle: imported.sidesStyle,
+        sidesLabel: imported.sidesLabel,
+        faqLayout: imported.faqLayout || 'accordion',
+        showFloatingWhatsApp: Boolean(imported.showFloatingWhatsApp),
         eyebrow: imported.eyebrow,
         title: imported.title || dynamicPage.title,
         subtitle: imported.subtitle,
@@ -773,6 +1091,9 @@ export const PagesEditorTab: React.FC<PagesEditorTabProps> = ({
 
       setDynamicPage(nextDynamicPage);
       setStyleConfig(nextStyle);
+      setPreviewSide(imported.sides?.[0]?.id || 'pay');
+      setPreviewSearchQuery('');
+      setPreviewFlashId('');
       setOpenBlocks(nextBlocks[0]?.id ? { [nextBlocks[0].id]: true } : {});
       setOpenFaqIds({});
       setPreviewOpenFaqIds({});
@@ -788,15 +1109,14 @@ export const PagesEditorTab: React.FC<PagesEditorTabProps> = ({
         setIsDirty(false);
         onPageSaved?.(selectedSlug);
         toast.success(
-          `Imported & saved ${nextBlocks.length} editable sections from ${activeTarget.liveUrl} with colors & fonts${
-            nextDynamicPage.published ? ' — live site updated!' : '!'
+          `Imported & saved ${nextBlocks.length} editable sections from ${activeTarget.liveUrl} with colors & fonts${nextDynamicPage.published ? ' — live site updated!' : '!'
           }`,
         );
       } catch (saveErr: any) {
         setIsDirty(true);
         toast.error(
           saveErr?.message ||
-            'Imported UI into editor, but failed to auto-save to database. Click Save Draft.',
+          'Imported UI into editor, but failed to auto-save to database. Click Save Draft.',
         );
       }
     } catch (err: any) {
@@ -815,405 +1135,1042 @@ export const PagesEditorTab: React.FC<PagesEditorTabProps> = ({
   );
   const hasAnyPreviewContent = hasPreviewHero || visibleBlocks.length > 0;
 
+  const formatInrPreview = (num: number) =>
+    `₹${Math.round(Number(num) || 0).toLocaleString('en-IN')}`;
+
+  const renderHeroTitleWithItalic = (titleStr: string, italicWord?: string) => {
+    const t = String(titleStr || '');
+    const it = String(italicWord || '').trim();
+    if (!it) return t;
+    const idx = t.toLowerCase().indexOf(it.toLowerCase());
+    if (idx < 0) return t;
+    const before = t.slice(0, idx);
+    const mid = t.slice(idx, idx + it.length);
+    const after = t.slice(idx + it.length);
+    return (
+      <>
+        {before}
+        <em style={{ fontStyle: 'italic', color: styleConfig.accentColor }}>{mid}</em>
+        {after}
+      </>
+    );
+  };
+
+  const jumpPreviewToTarget = (targetId: string, preferredSide?: string) => {
+    const cleanId = String(targetId || '').replace(/^#/, '').trim();
+    if (!cleanId) return;
+    if (cleanId.startsWith('switch-side:')) {
+      const nextS = cleanId.split(':')[1] || 'pay';
+      setPreviewSide(nextS);
+      setPreviewSplitSecId('');
+      setPreviewSplitQId('');
+      window.setTimeout(() => {
+        const el = document.querySelector('[data-preview-split="1"]');
+        el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 70);
+      return;
+    }
+    if (cleanId === 'action:print') {
+      toast.success('Print / Save as PDF triggers on the live page.');
+      return;
+    }
+
+    let resolvedSide = preferredSide;
+    let resolvedBlkId = '';
+    let isFaqQuestion = false;
+    for (const blk of visibleBlocks) {
+      if (blk.id === cleanId) {
+        resolvedBlkId = blk.id;
+        if (blk.side && blk.side !== 'all') resolvedSide = resolvedSide || blk.side;
+      }
+      if (blk.type === 'faq' && Array.isArray(blk.items)) {
+        const hit = blk.items.find((it) => it.id === cleanId);
+        if (hit) {
+          isFaqQuestion = true;
+          resolvedBlkId = blk.id;
+          if (blk.side && blk.side !== 'all') {
+            resolvedSide = resolvedSide || blk.side;
+          }
+          break;
+        }
+      }
+    }
+    if (resolvedSide && dynamicPage.sides?.some((s) => s.id === resolvedSide)) {
+      setPreviewSide(resolvedSide);
+    }
+    const isSplit = dynamicPage.faqLayout === 'split-reading';
+    if (isFaqQuestion) {
+      if (isSplit) {
+        if (resolvedBlkId) setPreviewSplitSecId(resolvedBlkId);
+        setPreviewSplitQId(cleanId);
+      } else {
+        setPreviewOpenFaqIds((prev) => ({ ...prev, [cleanId]: true }));
+      }
+    } else if (isSplit && resolvedBlkId) {
+      setPreviewSplitSecId(resolvedBlkId);
+      const secMatch = visibleBlocks.find((b) => b.id === resolvedBlkId);
+      if (secMatch?.items?.[0]?.id) setPreviewSplitQId(secMatch.items[0].id);
+    }
+    setPreviewSearchQuery('');
+    setPreviewFlashId(cleanId);
+    window.setTimeout(() => {
+      const el =
+        (isFaqQuestion && isSplit ? document.querySelector('[data-preview-split="1"]') : null) ||
+        document.getElementById(`preview-target-${cleanId}`) ||
+        document.querySelector('[data-preview-split="1"]');
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: isSplit ? 'start' : 'center' });
+    }, 80);
+    window.setTimeout(() => {
+      setPreviewFlashId((prev) => (prev === cleanId ? '' : prev));
+    }, 2400);
+  };
+
   const renderInlinePreviewContent = (deviceMode: 'desktop' | 'tablet' | 'mobile') => {
     const isMobileMode = deviceMode === 'mobile';
     const isTabletMode = deviceMode === 'tablet';
     const isFullBleed =
       Boolean(dynamicPage.fullBleed) ||
       (!hasPreviewHero && activeTarget.slug === 'about' && visibleBlocks.length > 0);
+    const animationsEnabled = dynamicPage.enableAnimations !== false;
+    const sides = Array.isArray(dynamicPage.sides) ? dynamicPage.sides : [];
+    const visibleSides = sides.filter((s) => !s.isHiddenCard);
+    const sidesStyle = dynamicPage.sidesStyle || 'bar';
+    const sidesLabel = dynamicPage.sidesLabel || 'Or choose where you are';
+    const hasSides = sides.length > 0;
+    const activePreviewSide = hasSides
+      ? sides.find((s) => s.id === previewSide)?.id || sides[0].id
+      : 'all';
+
+    const ledgerBlocks = visibleBlocks.filter((b) => b.isLedgerCard);
+    const activeLedgerBlock = hasSides
+      ? ledgerBlocks.find((b) => b.side === activePreviewSide) || ledgerBlocks[0]
+      : ledgerBlocks[0];
+    const hasLedger = Boolean(activeLedgerBlock);
+
+    const sideVisibleBlocks = visibleBlocks.filter((b) => {
+      if (b.isLedgerCard) return false;
+      if (!hasSides || !b.side || b.side === 'all') return true;
+      return b.side === activePreviewSide;
+    });
+
+    const allFaqSearchHits = visibleBlocks.flatMap((blk) =>
+      blk.type === 'faq' && Array.isArray(blk.items)
+        ? blk.items.map((it) => ({
+          id: it.id,
+          question: it.question,
+          sectionTitle: blk.heading || blk.barLabel || 'FAQ',
+          side: blk.side && blk.side !== 'all' ? blk.side : undefined,
+        }))
+        : [],
+    );
+    const qNorm = previewSearchQuery.trim().toLowerCase();
+    const filteredSearchHits = qNorm
+      ? allFaqSearchHits
+        .filter(
+          (h) =>
+            h.question.toLowerCase().includes(qNorm) ||
+            h.sectionTitle.toLowerCase().includes(qNorm),
+        )
+        .slice(0, 7)
+      : [];
+
+    const secBarBlocks = sideVisibleBlocks.filter((b) => b.barLabel || (b.type === 'faq' && b.heading));
 
     return (
-    <div
-      style={{
-        backgroundColor: styleConfig.bgColor,
-        color: styleConfig.textColor,
-        fontFamily: styleConfig.bodyFont,
-        minHeight: '100%',
-      }}
-      className={`hok-preview-canvas is-${deviceMode}${isFullBleed ? ' is-full-bleed' : ''} transition-colors`}
-    >
-      {/* Breadcrumb Preview */}
-      {!isFullBleed && (
-        <div
-          style={{
-            padding: isMobileMode ? '14px 16px 0' : '18px 28px 0',
-            fontSize: '11px',
-            opacity: 0.7,
-          }}
-        >
-          Home / {dynamicPage.title.trim() || activeTarget.title}
-        </div>
-      )}
-
-      {!hasAnyPreviewContent ? (
-        <div className="px-6 py-20 text-center space-y-2">
+      <div
+        style={{
+          backgroundColor: styleConfig.bgColor,
+          color: styleConfig.textColor,
+          fontFamily: styleConfig.bodyFont,
+          minHeight: '100%',
+        }}
+        onClick={(e) => {
+          const anchor = (e.target as HTMLElement)?.closest?.('a[href]');
+          if (!anchor) return;
+          const href = String(anchor.getAttribute('href') || '').trim();
+          if (href.startsWith('#')) {
+            e.preventDefault();
+            jumpPreviewToTarget(href);
+          }
+        }}
+        className={`hok-preview-canvas is-${deviceMode}${isFullBleed ? ' is-full-bleed' : ''}${!animationsEnabled ? ' is-motion-off' : ''
+          } transition-colors`}
+      >
+        {/* Breadcrumb Preview */}
+        {!isFullBleed && (
           <div
-            style={{ fontFamily: styleConfig.headingFont, color: styleConfig.textColor }}
-            className="text-2xl font-normal"
+            style={{
+              padding: isMobileMode ? '14px 16px 0' : '18px 28px 0',
+              fontSize: '11px',
+              opacity: 0.7,
+            }}
           >
-            Empty Dynamic Canvas — {activeTarget.title}
+            Home / {dynamicPage.title.trim() || activeTarget.title}
           </div>
-          <p className="text-xs opacity-70 max-w-md mx-auto leading-relaxed">
-            Add a heading, Word text/images, a comparison table, or an FAQ section on the left.
-            You will see a real-time preview right here, and once you click <strong>Publish</strong>,
-            it will go live on <code>{activeTarget.liveUrl}</code>.
-          </p>
-        </div>
-      ) : (
-        <div
-          style={{
-            padding: isFullBleed
-              ? '0'
-              : isMobileMode
-              ? '22px 16px 40px'
-              : '32px 28px 52px',
-          }}
-        >
-          {/* Hero Preview */}
-          {hasPreviewHero && (
-            <div
-              className="text-center max-w-2xl mx-auto pb-8"
-              style={isFullBleed ? { padding: isMobileMode ? '28px 16px' : '44px 28px 32px' } : undefined}
-            >
-              {dynamicPage.eyebrow.trim() && (
-                <div
-                  className="inline-flex items-center gap-2.5 text-[10px] uppercase tracking-[0.22em] font-semibold mb-3"
-                  style={{ color: styleConfig.accentColor }}
-                >
-                  <span
-                    className="inline-block w-5 h-px"
-                    style={{ backgroundColor: styleConfig.accentColor }}
-                  />
-                  {dynamicPage.eyebrow}
-                  <span
-                    className="inline-block w-5 h-px"
-                    style={{ backgroundColor: styleConfig.accentColor }}
-                  />
-                </div>
-              )}
-              {dynamicPage.title.trim() && (
-                <h1
-                  style={{
-                    fontFamily: styleConfig.headingFont,
-                    color: styleConfig.textColor,
-                    fontSize: isMobileMode ? '32px' : '42px',
-                    lineHeight: 1.1,
-                    fontWeight: 400,
-                    margin: 0,
-                  }}
-                >
-                  {dynamicPage.title}
-                </h1>
-              )}
-              {dynamicPage.subtitle.trim() && (
-                <p className="mt-3 text-sm opacity-80 leading-relaxed font-light">
-                  {dynamicPage.subtitle}
-                </p>
-              )}
-            </div>
-          )}
+        )}
 
-          {/* Dynamic Blocks Preview */}
-          <div className={isFullBleed ? 'w-full' : 'space-y-8 max-w-4xl mx-auto'}>
-            {visibleBlocks.map((block, bIdx) => (
+        {!hasAnyPreviewContent ? (
+          <div className="px-6 py-20 text-center space-y-2">
+            <div
+              style={{ fontFamily: styleConfig.headingFont, color: styleConfig.textColor }}
+              className="text-2xl font-normal"
+            >
+              Empty Dynamic Canvas — {activeTarget.title}
+            </div>
+            <p className="text-xs opacity-70 max-w-md mx-auto leading-relaxed">
+              Add a heading, Word text/images, a comparison table, or an FAQ section on the left.
+              You will see a real-time preview right here, and once you click <strong>Publish</strong>,
+              it will go live on <code>{activeTarget.liveUrl}</code>.
+            </p>
+          </div>
+        ) : (
+          <div
+            style={{
+              padding: isFullBleed
+                ? '0'
+                : hasLedger
+                  ? isMobileMode
+                    ? '20px 0 40px'
+                    : '28px 0 52px'
+                  : isMobileMode
+                    ? '22px 16px 40px'
+                    : '32px 28px 52px',
+            }}
+          >
+            {/* Hero Preview */}
+            {hasPreviewHero && (
               <div
-                key={block.id}
-                className={isFullBleed ? '' : !hasPreviewHero && bIdx === 0 ? '' : 'pt-7'}
+                className="text-center max-w-2xl mx-auto px-4"
                 style={
-                  isFullBleed || (!hasPreviewHero && bIdx === 0)
-                    ? undefined
-                    : { borderTop: '1px solid rgba(140, 125, 108, 0.28)' }
+                  isFullBleed
+                    ? { padding: isMobileMode ? '28px 16px' : '44px 28px 32px' }
+                    : hasLedger
+                      ? { paddingBottom: isMobileMode ? '68px' : '96px' }
+                      : { paddingBottom: '28px' }
                 }
               >
-                {(block.heading.trim() || block.subtitle?.trim()) && (
+                {dynamicPage.eyebrow.trim() && (
                   <div
-                    className="mb-4"
-                    style={
-                      isFullBleed
-                        ? {
-                            maxWidth: '1040px',
-                            margin: '0 auto 16px',
-                            padding: isMobileMode ? '28px 16px 0' : '40px 28px 0',
-                          }
-                        : undefined
-                    }
+                    className="inline-flex items-center gap-2.5 text-[10px] uppercase tracking-[0.22em] font-semibold mb-3"
+                    style={{ color: styleConfig.accentColor }}
                   >
-                    {block.heading.trim() && (
-                      <h2
-                        style={{
-                          fontFamily: styleConfig.headingFont,
-                          color: styleConfig.textColor,
-                          fontSize: isMobileMode ? '24px' : '28px',
-                          fontWeight: 400,
-                          lineHeight: 1.18,
-                          margin: 0,
-                        }}
-                      >
-                        {block.heading}
-                      </h2>
-                    )}
-                    {block.subtitle?.trim() && (
-                      <p className="mt-1.5 text-xs opacity-70 font-light">
-                        {block.subtitle}
-                      </p>
+                    <span
+                      className="inline-block w-5 h-px"
+                      style={{ backgroundColor: styleConfig.accentColor }}
+                    />
+                    {dynamicPage.eyebrow}
+                    <span
+                      className="inline-block w-5 h-px"
+                      style={{ backgroundColor: styleConfig.accentColor }}
+                    />
+                  </div>
+                )}
+                {dynamicPage.title.trim() && (
+                  <h1
+                    style={{
+                      fontFamily: styleConfig.headingFont,
+                      color: styleConfig.textColor,
+                      fontSize: isMobileMode ? '32px' : '46px',
+                      lineHeight: 1.06,
+                      fontWeight: 300,
+                      margin: 0,
+                    }}
+                  >
+                    {renderHeroTitleWithItalic(dynamicPage.title, dynamicPage.heroItalicWord)}
+                  </h1>
+                )}
+                {dynamicPage.subtitle.trim() && (
+                  <p className="mt-3 text-sm opacity-80 leading-relaxed font-light max-w-lg mx-auto">
+                    {dynamicPage.subtitle}
+                  </p>
+                )}
+
+                {dynamicPage.enableSearch && (
+                  <div className="relative max-w-md mx-auto mt-6 text-left">
+                    <div className="flex items-center gap-2.5 border-b border-[#1a1612] pb-2">
+                      <Search className="w-4 h-4 text-[#1a1612] shrink-0" />
+                      <input
+                        type="search"
+                        value={previewSearchQuery}
+                        onChange={(e) => setPreviewSearchQuery(e.target.value)}
+                        placeholder={
+                          dynamicPage.searchPlaceholder || 'Search any question on this page...'
+                        }
+                        className="w-full bg-transparent text-xs outline-none text-[#1a1612] placeholder:text-[#a79b8d]"
+                      />
+                      {previewSearchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => setPreviewSearchQuery('')}
+                          className="text-[10px] uppercase tracking-wider text-[#8a7e72] cursor-pointer"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                    {qNorm && (
+                      <div className="mt-1 bg-[#fffefb] border border-[#e8e0d4] shadow-lg max-h-56 overflow-y-auto z-30 relative">
+                        {filteredSearchHits.length === 0 ? (
+                          <div className="p-3 text-xs text-[#6e6358]">
+                            No matching answers found.
+                          </div>
+                        ) : (
+                          filteredSearchHits.map((hit) => (
+                            <button
+                              key={hit.id}
+                              type="button"
+                              onClick={() => jumpPreviewToTarget(hit.id, hit.side)}
+                              className="w-full text-left px-3 py-2 border-b border-[#f0eae0] hover:bg-[#faf7f2] cursor-pointer block"
+                            >
+                              <div
+                                style={{ fontFamily: styleConfig.headingFont }}
+                                className="text-sm text-[#1a1612]"
+                              >
+                                {hit.question}
+                              </div>
+                              <div className="text-[10px] text-[#8a7e72]">{hit.sectionTitle}</div>
+                            </button>
+                          ))
+                        )}
+                      </div>
                     )}
                   </div>
                 )}
 
-                {block.type === 'rich' && (
-                  <div
-                    className={`hok-preview-rich text-sm font-light leading-relaxed [&_ul:not([style])]:list-disc [&_ul:not([style])]:pl-5 [&_ol:not([style])]:list-decimal [&_ol:not([style])]:pl-5 [&_blockquote:not([style])]:border-l-2 [&_blockquote:not([style])]:pl-3.5 [&_blockquote:not([style])]:italic [&_table]:max-w-full [&_table]:border-collapse [&_img]:max-w-full [&_img]:h-auto [&_a:not([style])]:underline ${
-                      isFullBleed ? 'overflow-x-clip' : 'overflow-x-auto'
-                    }`}
-                    dangerouslySetInnerHTML={{
-                      __html: sanitizeRichHtmlAdmin(block.htmlContent || ''),
-                    }}
-                  />
+                {Array.isArray(dynamicPage.popularLinks) && dynamicPage.popularLinks.length > 0 && (
+                  <div className="mt-4 flex flex-wrap justify-center items-center gap-x-3 gap-y-1.5 text-[11px] text-[#8a7e72]">
+                    <span>Popular:</span>
+                    {dynamicPage.popularLinks.map((pl) => (
+                      <button
+                        key={pl.id}
+                        type="button"
+                        onClick={() => jumpPreviewToTarget(pl.targetId, pl.side)}
+                        className="border-b border-[#e8e0d4] hover:border-[#c9a96e] text-[#5a4f46] hover:text-[#1a1612] cursor-pointer pb-0.5 transition-colors"
+                      >
+                        {pl.label}
+                      </button>
+                    ))}
+                  </div>
                 )}
+              </div>
+            )}
 
-                {block.type === 'table' && (
+            {/* Standalone Perspective Switcher in Preview (Standard Bar OR Arch Moment Cards) */}
+            {hasSides && !activeLedgerBlock && visibleSides.length > 0 && (
+              sidesStyle === 'arch-cards' ? (
+                <div className="max-w-5xl mx-auto px-4 mt-4">
+                  {sidesLabel && (
+                    <div className="text-center text-[10px] uppercase tracking-[0.22em] text-[#8a7e72] mb-3.5">
+                      {sidesLabel}
+                    </div>
+                  )}
                   <div
-                    className="bg-[#fffefb] border border-[#e6dccb] rounded-sm shadow-2xs overflow-hidden text-[#1e1412]"
-                    style={
-                      isFullBleed
-                        ? { maxWidth: '1040px', margin: isMobileMode ? '20px 16px' : '28px auto' }
-                        : undefined
-                    }
+                    className="grid gap-3"
+                    style={{
+                      gridTemplateColumns: isMobileMode
+                        ? 'repeat(2, minmax(0, 1fr))'
+                        : fullScreenPreview
+                        ? 'repeat(6, minmax(0, 1fr))'
+                        : 'repeat(3, minmax(0, 1fr))',
+                    }}
                   >
-                    {(block.col1Header || (block.columnsCount !== 2 && block.col2Header)) && (
+                    {visibleSides.map((s) => {
+                      const isSel = s.id === activePreviewSide;
+                      return (
+                        <button
+                          key={s.id}
+                          type="button"
+                          onClick={(e) => {
+                            const canvas = e.currentTarget.closest('.hok-preview-canvas');
+                            setPreviewSide(s.id);
+                            setPreviewSplitSecId('');
+                            setPreviewSplitQId('');
+                            window.setTimeout(() => {
+                              const targetEl =
+                                canvas?.querySelector('[data-preview-split="1"]') ||
+                                canvas?.querySelector(`[data-block-side="${s.id}"]`) ||
+                                canvas?.querySelector('[data-preview-secbar="1"]');
+                              targetEl?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                            }, 70);
+                          }}
+                          style={{
+                            background:
+                              s.bgGradient ||
+                              'linear-gradient(162deg, #43322A 0%, #1B120D 100%)',
+                          }}
+                          className={`hok-preview-arch-card text-left cursor-pointer ${
+                            isSel ? 'is-active' : ''
+                          }`}
+                        >
+                          <svg
+                            className="hok-preview-arch-svg"
+                            viewBox="0 0 80 112"
+                            aria-hidden="true"
+                          >
+                            <path d="M5 111V47C5 23 21 7 40 2c19 5 35 21 35 45v64" />
+                            <path
+                              className="is-in"
+                              d="M15 111V51c0-17 11-30 25-35 14 5 25 18 25 35v60"
+                            />
+                            <path d="M40 2v9" />
+                            <path
+                              className="is-in"
+                              d="M28 111V70c0-7 5-12 12-15 7 3 12 8 12 15v41"
+                            />
+                          </svg>
+                          {s.eyebrow && (
+                            <div className="hok-preview-arch-for">
+                              <span
+                                className="hok-preview-arch-dot"
+                                style={{ backgroundColor: s.dotColor || '#C9A96E' }}
+                              />
+                              <span>{s.eyebrow}</span>
+                            </div>
+                          )}
+                          <div
+                            style={{ fontFamily: styleConfig.headingFont }}
+                            className="hok-preview-arch-title"
+                          >
+                            {s.title}
+                          </div>
+                          {s.countLabel && (
+                            <div className="hok-preview-arch-count">{s.countLabel}</div>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : (
+                <div className="max-w-4xl mx-auto px-4 mt-4">
+                  <div
+                    className="grid border border-[#e8e0d4] bg-[#fffefb] shadow-sm"
+                    style={{
+                      gridTemplateColumns: isMobileMode
+                        ? '1fr'
+                        : `repeat(${visibleSides.length}, minmax(0, 1fr))`,
+                    }}
+                  >
+                    {visibleSides.map((s) => {
+                      const isSel = s.id === activePreviewSide;
+                      return (
+                        <button
+                          key={s.id}
+                          type="button"
+                          onClick={() => setPreviewSide(s.id)}
+                          className={`text-left px-5 py-3.5 cursor-pointer relative transition-colors border-b sm:border-b-0 sm:border-r last:border-b-0 last:border-r-0 border-[#e8e0d4] ${isSel ? 'bg-[#1a1612] text-[#faf7f2]' : 'bg-[#fffefb] hover:bg-[#faf7f2]'
+                            }`}
+                        >
+                          <div
+                            className="text-[9px] uppercase tracking-[0.2em] font-medium"
+                            style={{ color: isSel ? '#e8d5b0' : '#8a7e72' }}
+                          >
+                            {s.eyebrow}
+                          </div>
+                          <div
+                            style={{ fontFamily: styleConfig.headingFont }}
+                            className="text-xl font-normal mt-0.5 text-[#1a1612]"
+                          >
+                            <span style={{ color: isSel ? '#faf7f2' : '#1a1612' }}>{s.title}</span>
+                          </div>
+                          {isSel && (
+                            <span
+                              className="absolute left-0 right-0 bottom-0 h-0.5"
+                              style={{ backgroundColor: styleConfig.accentColor }}
+                            />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )
+            )}
+
+            {/* Overlapping Elevated Ledger Card (D5 style) */}
+            {activeLedgerBlock && (
+              <div
+                id="preview-target-ledger"
+                className="max-w-4xl mx-auto px-4 relative z-10"
+                style={{ marginTop: hasPreviewHero ? (isMobileMode ? '-52px' : '-76px') : '0' }}
+              >
+                <div className="bg-[#fffefb] border border-[#e8e0d4] shadow-[0_18px_40px_rgba(26,22,18,0.06)] text-[#1a1612]">
+                  {hasSides && (
+                    <div className="grid grid-cols-2 border-b border-[#e8e0d4]">
+                      {sides.map((s) => {
+                        const isSel = s.id === activePreviewSide;
+                        return (
+                          <button
+                            key={s.id}
+                            type="button"
+                            onClick={() => setPreviewSide(s.id)}
+                            className={`text-left px-5 py-3.5 cursor-pointer relative transition-colors border-r last:border-r-0 border-[#e8e0d4] ${isSel ? 'bg-[#1a1612] text-[#faf7f2]' : 'bg-[#fffefb] hover:bg-[#faf7f2]'
+                              }`}
+                          >
+                            <div
+                              className="text-[9px] uppercase tracking-[0.2em] font-medium"
+                              style={{ color: isSel ? '#e8d5b0' : '#8a7e72' }}
+                            >
+                              {s.eyebrow}
+                            </div>
+                            <div
+                              style={{ fontFamily: styleConfig.headingFont }}
+                              className="text-xl font-normal mt-0.5"
+                            >
+                              {s.title}
+                            </div>
+                            {isSel && (
+                              <span
+                                className="absolute left-0 right-0 bottom-0 h-0.5"
+                                style={{ backgroundColor: styleConfig.accentColor }}
+                              />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <div className="px-5 pt-5 pb-3 flex flex-wrap items-baseline justify-between gap-2">
+                    <h2
+                      style={{ fontFamily: styleConfig.headingFont }}
+                      className="text-xl font-normal m-0"
+                    >
+                      {activeLedgerBlock.heading}
+                    </h2>
+                    {activeLedgerBlock.subtitle && (
+                      <span className="text-[11px] text-[#8a7e72]">{activeLedgerBlock.subtitle}</span>
+                    )}
+                  </div>
+
+                  {isMobileMode && activeLedgerBlock.columnsCount !== 2 && (
+                    <div className="flex border border-[#e8e0d4] mx-4 mb-3">
+                      <button
+                        type="button"
+                        onClick={() => setPreviewMobileCol(0)}
+                        className={`flex-1 py-2 text-[11px] cursor-pointer ${previewMobileCol === 0 ? 'bg-[#1a1612] text-[#faf7f2]' : 'bg-[#fffefb] text-[#8a7e72]'
+                          }`}
+                      >
+                        {activeLedgerBlock.col1Header || 'Renting'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPreviewMobileCol(1)}
+                        className={`flex-1 py-2 text-[11px] border-l border-[#e8e0d4] cursor-pointer ${previewMobileCol === 1 ? 'bg-[#1a1612] text-[#faf7f2]' : 'bg-[#fffefb] text-[#8a7e72]'
+                          }`}
+                      >
+                        {activeLedgerBlock.col2Header || 'Buying preloved'}
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="px-5">
+                    {activeLedgerBlock.columnsCount !== 2 && !isMobileMode && (
                       <div
-                        className="border-b border-[#1e1412] bg-[#faf7f2] text-[10px] uppercase tracking-[0.18em] font-semibold px-3 py-2.5 grid gap-3"
+                        className="grid border-t border-[#1a1612] text-[9px] uppercase tracking-[0.18em] font-medium py-2"
                         style={{
-                          gridTemplateColumns:
-                            isMobileMode
-                              ? '1fr'
-                              : isTabletMode
-                              ? block.columnsCount === 2
-                                ? '160px 1fr'
-                                : '150px 1fr 1fr'
-                              : block.columnsCount === 2
-                              ? '180px 1fr'
-                              : '160px 1fr 1fr',
+                          gridTemplateColumns: '150px 1fr 1fr',
                           color: styleConfig.accentColor,
                         }}
                       >
-                        <div className={isMobileMode ? 'hidden' : ''} />
-                        <div>{block.col1Header || ''}</div>
-                        {block.columnsCount !== 2 && <div>{block.col2Header || ''}</div>}
+                        <div />
+                        <div className="pl-3">{activeLedgerBlock.col1Header || 'Renting'}</div>
+                        <div className="pl-3">{activeLedgerBlock.col2Header || 'Buying preloved'}</div>
                       </div>
                     )}
-                    {(block.rows || []).map((row) => (
+
+                    {(activeLedgerBlock.rows || []).map((row, rIdx) => (
                       <div
-                        key={row.id}
-                        className="border-t border-[#f0e9dd] first:border-t-0 grid gap-2 px-3 py-3"
+                        key={row.id || rIdx}
+                        className="grid border-t border-[#f0eae0]"
                         style={{
-                          gridTemplateColumns:
-                            isMobileMode
-                              ? '1fr'
-                              : isTabletMode
-                              ? block.columnsCount === 2
-                                ? '160px 1fr'
-                                : '150px 1fr 1fr'
-                              : block.columnsCount === 2
-                              ? '180px 1fr'
-                              : '160px 1fr 1fr',
+                          gridTemplateColumns: isMobileMode
+                            ? '1fr'
+                            : activeLedgerBlock.columnsCount === 2
+                              ? '170px 1fr'
+                              : '150px 1fr 1fr',
                         }}
                       >
                         <div
                           style={{ fontFamily: styleConfig.headingFont }}
-                          className="text-base font-normal"
+                          className="py-3 pr-3 text-base text-[#3e362f]"
                         >
-                          {row.label || '—'}
+                          {row.label}
                         </div>
-                        <div className={!isMobileMode ? 'border-l border-[#f0e9dd] pl-3' : ''}>
-                          <div className="text-xs font-semibold">{row.col1Title || '—'}</div>
-                          {row.col1Note && (
-                            <div className="text-[11px] opacity-70 mt-0.5">{row.col1Note}</div>
-                          )}
-                        </div>
-                        {block.columnsCount !== 2 && (
-                          <div className={!isMobileMode ? 'border-l border-[#f0e9dd] pl-3' : ''}>
-                            <div className="text-xs font-semibold">{row.col2Title || '—'}</div>
-                            {row.col2Note && (
-                              <div className="text-[11px] opacity-70 mt-0.5">{row.col2Note}</div>
+
+                        {(!isMobileMode || activeLedgerBlock.columnsCount === 2 || previewMobileCol === 0) && (
+                          <button
+                            type="button"
+                            disabled={Boolean(row.col1IsNa || !row.col1TargetId)}
+                            onClick={() =>
+                              row.col1TargetId && jumpPreviewToTarget(row.col1TargetId, activePreviewSide)
+                            }
+                            className={`text-left py-2.5 px-3 relative transition-colors border-[#f0eae0] ${!isMobileMode ? 'border-l' : ''
+                              } ${row.col1TargetId && !row.col1IsNa
+                                ? 'hover:bg-[#faf7f2] cursor-pointer group'
+                                : 'cursor-default opacity-70'
+                              }`}
+                          >
+                            <div className="text-xs font-medium text-[#1a1612] pr-4">{row.col1Title}</div>
+                            {row.col1Note && (
+                              <div className="text-[11px] font-light text-[#8a7e72] mt-0.5 leading-snug">
+                                {row.col1Note}
+                              </div>
                             )}
-                          </div>
+                            {row.col1TargetId && !row.col1IsNa && (
+                              <ChevronRight className="w-3 h-3 text-[#a79b8d] group-hover:text-[#c9a96e] group-hover:translate-x-0.5 transition-all absolute right-2 top-3.5" />
+                            )}
+                          </button>
                         )}
+
+                        {activeLedgerBlock.columnsCount !== 2 &&
+                          (!isMobileMode || previewMobileCol === 1) && (
+                            <button
+                              type="button"
+                              disabled={Boolean(row.col2IsNa || !row.col2TargetId)}
+                              onClick={() =>
+                                row.col2TargetId && jumpPreviewToTarget(row.col2TargetId, activePreviewSide)
+                              }
+                              className={`text-left py-2.5 px-3 relative transition-colors border-[#f0eae0] ${!isMobileMode ? 'border-l' : ''
+                                } ${row.col2TargetId && !row.col2IsNa
+                                  ? 'hover:bg-[#faf7f2] cursor-pointer group'
+                                  : 'cursor-default opacity-60'
+                                }`}
+                            >
+                              <div className="text-xs font-medium text-[#1a1612] pr-4">{row.col2Title}</div>
+                              {row.col2Note && !row.col2IsNa && (
+                                <div className="text-[11px] font-light text-[#8a7e72] mt-0.5 leading-snug">
+                                  {row.col2Note}
+                                </div>
+                              )}
+                              {row.col2TargetId && !row.col2IsNa && (
+                                <ChevronRight className="w-3 h-3 text-[#a79b8d] group-hover:text-[#c9a96e] group-hover:translate-x-0.5 transition-all absolute right-2 top-3.5" />
+                              )}
+                            </button>
+                          )}
                       </div>
                     ))}
                   </div>
-                )}
 
-                {block.type === 'faq' && (
-                  <div
-                    className="border-t border-[#1e1412]/70"
-                    style={
-                      isFullBleed
-                        ? { maxWidth: '1040px', margin: isMobileMode ? '20px 16px' : '28px auto' }
-                        : undefined
-                    }
-                  >
-                    {(block.items || []).map((item) => {
-                      const isOpen = !!previewOpenFaqIds[item.id];
-                      const badgeColor =
-                        item.badgeTone === 'good'
-                          ? '#5C724A'
-                          : item.badgeTone === 'caution'
-                          ? '#B85C38'
-                          : styleConfig.accentColor;
-                      return (
-                        <div
-                          key={item.id}
-                          className="border-b border-[#e6dccb]"
-                          style={
-                            isOpen
-                              ? {
-                                  backgroundColor: 'rgba(255,254,251,0.85)',
-                                  borderLeft: `2px solid ${styleConfig.accentColor}`,
-                                }
-                              : undefined
+                  {activeLedgerBlock.footText && (
+                    <div className="mx-5 py-3 border-t border-[#e8e0d4] text-[11.5px] text-[#5a4f46]">
+                      {activeLedgerBlock.footText}{' '}
+                      {activeLedgerBlock.footLinkText && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            activeLedgerBlock.footLinkTarget?.startsWith('#') &&
+                            jumpPreviewToTarget(activeLedgerBlock.footLinkTarget, activePreviewSide)
                           }
+                          className="border-b border-[#e8d5b0] text-[#1a1612] hover:text-[#9c7c45] cursor-pointer"
                         >
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setPreviewOpenFaqIds((p) => ({ ...p, [item.id]: !p[item.id] }))
-                            }
-                            className="w-full text-left px-3 py-3 flex items-center justify-between gap-2 cursor-pointer"
-                          >
-                            <span
-                              style={{ fontFamily: styleConfig.headingFont }}
-                              className="text-base font-normal"
-                            >
-                              {item.question || 'Untitled question'}
-                            </span>
-                            <div className="flex items-center gap-2 shrink-0">
-                              {item.badgeText && (
-                                <span
-                                  style={{ color: badgeColor }}
-                                  className="text-[9px] uppercase tracking-[0.14em] font-semibold"
-                                >
-                                  ● {item.badgeText}
-                                </span>
-                              )}
-                              <ChevronRight
-                                className={`w-3.5 h-3.5 transition-transform ${
-                                  isOpen ? 'rotate-90' : ''
-                                }`}
-                              />
-                            </div>
-                          </button>
-                          {isOpen && (
-                            <div
-                              className="px-3 pb-3 text-xs leading-relaxed [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_img]:max-w-full [&_img]:h-auto [&_img]:rounded [&_table]:w-full [&_table]:border-collapse"
-                              dangerouslySetInnerHTML={{
-                                __html: sanitizeRichHtmlAdmin(item.answerHtml || ''),
-                              }}
-                            />
-                          )}
-                        </div>
-                      );
-                    })}
+                          {activeLedgerBlock.footLinkText}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Sticky Section Bar in Preview */}
+            {dynamicPage.enableSectionBar &&
+              !(dynamicPage.faqLayout === 'split-reading' && dynamicPage.sidesStyle === 'arch-cards') &&
+              (hasSides || secBarBlocks.length > 0) && (
+              <div
+                data-preview-secbar="1"
+                className="mt-7 bg-[#fffefb] border-y border-[#e8e0d4] px-4 py-2 sticky top-0 z-20 flex items-center gap-3 overflow-x-auto"
+              >
+                {hasSides && visibleSides.length > 0 && (
+                  <div className="inline-flex border border-[#e8e0d4] shrink-0">
+                    {visibleSides.map((s) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => setPreviewSide(s.id)}
+                        className={`px-2.5 py-1 text-[10.5px] cursor-pointer whitespace-nowrap border-r last:border-r-0 border-[#e8e0d4] ${s.id === activePreviewSide
+                          ? 'bg-[#1a1612] text-[#faf7f2]'
+                          : 'bg-[#fffefb] text-[#8a7e72]'
+                          }`}
+                      >
+                        {s.shortLabel}
+                      </button>
+                    ))}
                   </div>
                 )}
+                <div className="flex items-center gap-4 text-[11px] text-[#8a7e72]">
+                  {secBarBlocks.map((b) => (
+                    <button
+                      key={b.id}
+                      type="button"
+                      onClick={() => jumpPreviewToTarget(b.id, activePreviewSide)}
+                      className="whitespace-nowrap hover:text-[#1a1612] cursor-pointer py-1"
+                    >
+                      {b.barLabel || b.heading}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
-                {block.type === 'tabs' &&
-                  (() => {
-                    const tabs = Array.isArray(block.tabs) ? block.tabs : [];
-                    const activeTab =
-                      tabs.find((t) => t.id === previewActiveTabByBlock[block.id]) || tabs[0];
-                    const tabStyle = block.tabStyle || 'pill';
-                    const introSafe = block.introHtml
-                      ? sanitizeRichHtmlAdmin(block.introHtml)
-                      : '';
-                    const contentSafe = activeTab?.contentHtml
-                      ? sanitizeRichHtmlAdmin(activeTab.contentHtml)
-                      : '';
-                    const footerSafe = block.footerHtml
-                      ? sanitizeRichHtmlAdmin(block.footerHtml)
-                      : '';
+            {/* Dynamic Blocks Preview */}
+            <div
+              className={
+                isFullBleed
+                  ? 'w-full'
+                  : `space-y-8 max-w-4xl mx-auto ${hasLedger ? 'px-4 pt-6' : ''}`
+              }
+            >
+              {(() => {
+                const renderPreviewBlock = (block: DynamicPageBlock, bIdx: number) => (
+                  <div
+                    key={block.id}
+                    id={`preview-target-${block.id}`}
+                    data-block-side={block.side || 'all'}
+                    className={`${isFullBleed ? '' : !hasPreviewHero && bIdx === 0 ? '' : 'pt-7'} ${previewFlashId === block.id ? 'hok-preview-flash' : ''
+                      }`}
+                    style={
+                      isFullBleed || (!hasPreviewHero && bIdx === 0) || hasLedger
+                        ? undefined
+                        : { borderTop: '1px solid rgba(140, 125, 108, 0.28)' }
+                    }
+                  >
+                  {(block.heading.trim() || block.subtitle?.trim()) && (
+                    <div
+                      className="mb-4"
+                      style={
+                        isFullBleed
+                          ? {
+                            maxWidth: '1040px',
+                            margin: '0 auto 16px',
+                            padding: isMobileMode ? '28px 16px 0' : '40px 28px 0',
+                          }
+                          : undefined
+                      }
+                    >
+                      {block.heading.trim() && (
+                        <div className={block.sectionNumber ? 'flex items-baseline gap-3' : ''}>
+                          {block.sectionNumber && (
+                            <span
+                              style={{ fontFamily: styleConfig.headingFont, color: styleConfig.accentColor }}
+                              className="text-base shrink-0"
+                            >
+                              {block.sectionNumber}
+                            </span>
+                          )}
+                          <h2
+                            style={{
+                              fontFamily: styleConfig.headingFont,
+                              color: styleConfig.textColor,
+                              fontSize: isMobileMode ? '24px' : '28px',
+                              fontWeight: 400,
+                              lineHeight: 1.18,
+                              margin: 0,
+                            }}
+                          >
+                            {/\bnumbers$/i.test(block.heading.trim()) ? (
+                              <>
+                                {block.heading.trim().replace(/\s+numbers$/i, '')}{' '}
+                                <em style={{ fontStyle: 'italic', color: styleConfig.accentColor }}>
+                                  numbers
+                                </em>
+                              </>
+                            ) : (
+                              block.heading
+                            )}
+                          </h2>
+                        </div>
+                      )}
+                      {block.subtitle?.trim() && (
+                        <p className="mt-1.5 text-xs opacity-70 font-light">
+                          {block.subtitle}
+                        </p>
+                      )}
+                    </div>
+                  )}
 
-                    return (
-                      <div
-                        className="space-y-5"
-                        style={
-                          isFullBleed
-                            ? {
+                  {block.type === 'rich' && (
+                    <div
+                      className={`hok-preview-rich text-sm font-light leading-relaxed [&_ul:not([style])]:list-disc [&_ul:not([style])]:pl-5 [&_ol:not([style])]:list-decimal [&_ol:not([style])]:pl-5 [&_blockquote:not([style])]:border-l-2 [&_blockquote:not([style])]:pl-3.5 [&_blockquote:not([style])]:italic [&_table]:max-w-full [&_table]:border-collapse [&_img]:max-w-full [&_img]:h-auto [&_a:not([style])]:underline ${isFullBleed ? 'overflow-x-clip' : 'overflow-x-auto'
+                        }`}
+                      dangerouslySetInnerHTML={{
+                        __html: sanitizeRichHtmlAdmin(
+                          enhanceDynamicRichHtml(block.htmlContent || ''),
+                        ),
+                      }}
+                    />
+                  )}
+
+                  {block.type === 'table' && (
+                    <div
+                      className="bg-[#fffefb] border border-[#e6dccb] rounded-sm shadow-2xs overflow-hidden text-[#1e1412]"
+                      style={
+                        isFullBleed
+                          ? { maxWidth: '1040px', margin: isMobileMode ? '20px 16px' : '28px auto' }
+                          : undefined
+                      }
+                    >
+                      {(block.col1Header || (block.columnsCount !== 2 && block.col2Header)) && (
+                        <div
+                          className="border-b border-[#1e1412] bg-[#faf7f2] text-[10px] uppercase tracking-[0.18em] font-semibold px-3 py-2.5 grid gap-3"
+                          style={{
+                            gridTemplateColumns:
+                              isMobileMode
+                                ? '1fr'
+                                : isTabletMode
+                                  ? block.columnsCount === 2
+                                    ? '160px 1fr'
+                                    : '150px 1fr 1fr'
+                                  : block.columnsCount === 2
+                                    ? '180px 1fr'
+                                    : '160px 1fr 1fr',
+                            color: styleConfig.accentColor,
+                          }}
+                        >
+                          <div className={isMobileMode ? 'hidden' : ''} />
+                          <div>{block.col1Header || ''}</div>
+                          {block.columnsCount !== 2 && <div>{block.col2Header || ''}</div>}
+                        </div>
+                      )}
+                      {(block.rows || []).map((row) => (
+                        <div
+                          key={row.id}
+                          className="border-t border-[#f0e9dd] first:border-t-0 grid gap-2 px-3 py-3"
+                          style={{
+                            gridTemplateColumns:
+                              isMobileMode
+                                ? '1fr'
+                                : isTabletMode
+                                  ? block.columnsCount === 2
+                                    ? '160px 1fr'
+                                    : '150px 1fr 1fr'
+                                  : block.columnsCount === 2
+                                    ? '180px 1fr'
+                                    : '160px 1fr 1fr',
+                          }}
+                        >
+                          <div
+                            style={{ fontFamily: styleConfig.headingFont }}
+                            className="text-base font-normal"
+                          >
+                            {row.label || '—'}
+                          </div>
+                          <div className={!isMobileMode ? 'border-l border-[#f0e9dd] pl-3' : ''}>
+                            <div className="text-xs font-semibold">{row.col1Title || '—'}</div>
+                            {row.col1Note && (
+                              <div className="text-[11px] opacity-70 mt-0.5">{row.col1Note}</div>
+                            )}
+                          </div>
+                          {block.columnsCount !== 2 && (
+                            <div className={!isMobileMode ? 'border-l border-[#f0e9dd] pl-3' : ''}>
+                              <div className="text-xs font-semibold">{row.col2Title || '—'}</div>
+                              {row.col2Note && (
+                                <div className="text-[11px] opacity-70 mt-0.5">{row.col2Note}</div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {block.type === 'faq' && (
+                    <div
+                      className="border-t border-[#1e1412]/70"
+                      style={
+                        isFullBleed
+                          ? { maxWidth: '1040px', margin: isMobileMode ? '20px 16px' : '28px auto' }
+                          : undefined
+                      }
+                    >
+                      {(block.items || []).map((item) => {
+                        const isOpen = !!previewOpenFaqIds[item.id];
+                        const isFlashed = previewFlashId === item.id;
+                        const badgeColor =
+                          item.badgeTone === 'good'
+                            ? '#5C724A'
+                            : item.badgeTone === 'caution'
+                              ? '#B85C38'
+                              : styleConfig.accentColor;
+                        return (
+                          <div
+                            key={item.id}
+                            id={`preview-target-${item.id}`}
+                            className={`border-b border-[#e6dccb] transition-colors ${isFlashed ? 'bg-[#f8f1df]' : ''
+                              }`}
+                            style={
+                              isOpen
+                                ? {
+                                  backgroundColor: isFlashed ? '#f8f1df' : 'rgba(255,254,251,0.85)',
+                                  borderLeft: `2px solid ${styleConfig.accentColor}`,
+                                }
+                                : undefined
+                            }
+                          >
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPreviewOpenFaqIds((p) => ({ ...p, [item.id]: !p[item.id] }))
+                              }
+                              className="w-full text-left px-3 py-3 flex items-center justify-between gap-2 cursor-pointer"
+                            >
+                              <span
+                                style={{ fontFamily: styleConfig.headingFont }}
+                                className="text-base font-normal"
+                              >
+                                {item.question || 'Untitled question'}
+                              </span>
+                              <div className="flex items-center gap-2 shrink-0">
+                                {item.badgeText && (
+                                  <span
+                                    style={{ color: badgeColor }}
+                                    className="text-[9px] uppercase tracking-[0.14em] font-semibold"
+                                  >
+                                    ● {item.badgeText}
+                                  </span>
+                                )}
+                                <ChevronRight
+                                  className={`w-3.5 h-3.5 transition-transform ${isOpen ? 'rotate-90' : ''
+                                    }`}
+                                />
+                              </div>
+                            </button>
+                            {isOpen && (
+                              <div
+                                className="px-3 pb-3 text-xs leading-relaxed [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_img]:max-w-full [&_img]:h-auto [&_img]:rounded [&_table]:w-full [&_table]:border-collapse"
+                                dangerouslySetInnerHTML={{
+                                  __html: sanitizeRichHtmlAdmin(item.answerHtml || ''),
+                                }}
+                              />
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {block.type === 'tabs' &&
+                    (() => {
+                      const tabs = Array.isArray(block.tabs) ? block.tabs : [];
+                      const activeTab =
+                        tabs.find((t) => t.id === previewActiveTabByBlock[block.id]) || tabs[0];
+                      const tabStyle = block.tabStyle || 'pill';
+                      const introSafe = block.introHtml
+                        ? sanitizeRichHtmlAdmin(enhanceDynamicRichHtml(block.introHtml))
+                        : '';
+                      const contentSafe = activeTab?.contentHtml
+                        ? sanitizeRichHtmlAdmin(enhanceDynamicRichHtml(activeTab.contentHtml))
+                        : '';
+                      const footerSafe = block.footerHtml
+                        ? sanitizeRichHtmlAdmin(enhanceDynamicRichHtml(block.footerHtml))
+                        : '';
+
+                      return (
+                        <div
+                          className="space-y-5"
+                          style={
+                            isFullBleed
+                              ? {
                                 backgroundColor: '#fffefb',
                                 padding: isMobileMode
                                   ? '48px 18px'
                                   : isTabletMode
-                                  ? '72px 28px'
-                                  : '96px 32px',
+                                    ? '72px 28px'
+                                    : '96px 32px',
                               }
-                            : undefined
-                        }
-                      >
-                        {introSafe && (
-                          <div
-                            className="hok-preview-rich text-sm font-light leading-relaxed overflow-x-clip [&_img]:max-w-full [&_img]:h-auto"
-                            dangerouslySetInnerHTML={{ __html: introSafe }}
-                          />
-                        )}
+                              : undefined
+                          }
+                        >
+                          {introSafe && (
+                            <div
+                              className="hok-preview-rich text-sm font-light leading-relaxed overflow-x-clip [&_img]:max-w-full [&_img]:h-auto"
+                              dangerouslySetInnerHTML={{ __html: introSafe }}
+                            />
+                          )}
 
-                        {tabs.length > 0 && (
-                          <div
-                            role="tablist"
-                            className={
-                              tabStyle === 'pill'
-                                ? 'max-w-[480px] w-full mx-auto bg-[#FAF7F2] border border-[#e6dccb] rounded-full p-1 flex flex-wrap gap-1 justify-center'
-                                : tabStyle === 'letters'
-                                ? 'flex flex-wrap justify-center items-center gap-6 py-2'
-                                : 'flex flex-wrap justify-center items-center gap-5 border-b border-[#e6dccb]'
-                            }
-                          >
-                            {tabs.map((tab, tIdx) => {
-                              const isActiveTab = activeTab?.id === tab.id;
-                              const activeColor =
-                                tab.accentColor ||
-                                (tabStyle === 'letters' ? '#c9a96e' : '#1a1612');
+                          {tabs.length > 0 && (
+                            <div
+                              role="tablist"
+                              className={
+                                tabStyle === 'pill'
+                                  ? 'max-w-[480px] w-full mx-auto bg-[#FAF7F2] border border-[#e6dccb] rounded-full p-1 flex flex-wrap gap-1 justify-center'
+                                  : tabStyle === 'letters'
+                                    ? 'flex flex-wrap justify-center items-center gap-6 py-2'
+                                    : 'flex flex-wrap justify-center items-center gap-5 border-b border-[#e6dccb]'
+                              }
+                            >
+                              {tabs.map((tab, tIdx) => {
+                                const isActiveTab = activeTab?.id === tab.id;
+                                const activeColor =
+                                  tab.accentColor ||
+                                  (tabStyle === 'letters' ? '#c9a96e' : '#1a1612');
 
-                              if (tabStyle === 'letters') {
-                                return (
-                                  <button
-                                    key={tab.id || `ptab-${tIdx}`}
-                                    type="button"
-                                    role="tab"
-                                    aria-selected={isActiveTab}
-                                    onClick={() =>
-                                      setPreviewActiveTabByBlock((p) => ({
-                                        ...p,
-                                        [block.id]: tab.id,
-                                      }))
-                                    }
-                                    onMouseEnter={() =>
-                                      setPreviewActiveTabByBlock((p) => ({
-                                        ...p,
-                                        [block.id]: tab.id,
-                                      }))
-                                    }
-                                    style={{
-                                      color: isActiveTab ? '#1a1612' : '#e8e0d4',
-                                      borderBottom: isActiveTab
-                                        ? `2px solid ${activeColor}`
-                                        : '2px solid transparent',
-                                    }}
-                                    className="px-2 pb-3 pt-1 cursor-pointer flex flex-col items-center transition-colors"
-                                  >
-                                    <span
+                                if (tabStyle === 'letters') {
+                                  return (
+                                    <button
+                                      key={tab.id || `ptab-${tIdx}`}
+                                      type="button"
+                                      role="tab"
+                                      aria-selected={isActiveTab}
+                                      onClick={() =>
+                                        setPreviewActiveTabByBlock((p) => ({
+                                          ...p,
+                                          [block.id]: tab.id,
+                                        }))
+                                      }
+                                      onMouseEnter={() =>
+                                        setPreviewActiveTabByBlock((p) => ({
+                                          ...p,
+                                          [block.id]: tab.id,
+                                        }))
+                                      }
                                       style={{
-                                        fontFamily: styleConfig.headingFont,
-                                        fontSize: isMobileMode ? '44px' : '64px',
-                                        lineHeight: 1,
+                                        color: isActiveTab ? '#1a1612' : '#e8e0d4',
+                                        borderBottom: isActiveTab
+                                          ? `2px solid ${activeColor}`
+                                          : '2px solid transparent',
                                       }}
+                                      className="px-2 pb-3 pt-1 cursor-pointer flex flex-col items-center transition-colors"
                                     >
-                                      {tab.label || `T${tIdx + 1}`}
-                                    </span>
-                                  </button>
-                                );
-                              }
+                                      <span
+                                        style={{
+                                          fontFamily: styleConfig.headingFont,
+                                          fontSize: isMobileMode ? '44px' : '64px',
+                                          lineHeight: 1,
+                                        }}
+                                      >
+                                        {tab.label || `T${tIdx + 1}`}
+                                      </span>
+                                    </button>
+                                  );
+                                }
 
-                              if (tabStyle === 'underline') {
+                                if (tabStyle === 'underline') {
+                                  return (
+                                    <button
+                                      key={tab.id || `ptab-${tIdx}`}
+                                      type="button"
+                                      role="tab"
+                                      aria-selected={isActiveTab}
+                                      onClick={() =>
+                                        setPreviewActiveTabByBlock((p) => ({
+                                          ...p,
+                                          [block.id]: tab.id,
+                                        }))
+                                      }
+                                      style={{
+                                        color: isActiveTab ? '#1a1612' : '#8a7e72',
+                                        borderBottom: isActiveTab
+                                          ? `2px solid ${activeColor}`
+                                          : '2px solid transparent',
+                                      }}
+                                      className="px-2 pb-2.5 pt-1 text-xs font-medium cursor-pointer transition-colors"
+                                    >
+                                      {tab.label || `Tab ${tIdx + 1}`}
+                                    </button>
+                                  );
+                                }
+
                                 return (
                                   <button
                                     key={tab.id || `ptab-${tIdx}`}
@@ -1226,71 +2183,657 @@ export const PagesEditorTab: React.FC<PagesEditorTabProps> = ({
                                         [block.id]: tab.id,
                                       }))
                                     }
-                                    style={{
-                                      color: isActiveTab ? '#1a1612' : '#8a7e72',
-                                      borderBottom: isActiveTab
-                                        ? `2px solid ${activeColor}`
-                                        : '2px solid transparent',
-                                    }}
-                                    className="px-2 pb-2.5 pt-1 text-xs font-medium cursor-pointer transition-colors"
+                                    style={
+                                      isActiveTab
+                                        ? {
+                                          backgroundColor: activeColor,
+                                          color: '#fffefb',
+                                        }
+                                        : { color: '#8a7e72' }
+                                    }
+                                    className="flex-1 min-w-[120px] py-2.5 px-4 rounded-full text-xs font-medium tracking-wide cursor-pointer transition-all"
                                   >
                                     {tab.label || `Tab ${tIdx + 1}`}
                                   </button>
                                 );
-                              }
+                              })}
+                            </div>
+                          )}
 
-                              return (
-                                <button
-                                  key={tab.id || `ptab-${tIdx}`}
-                                  type="button"
-                                  role="tab"
-                                  aria-selected={isActiveTab}
-                                  onClick={() =>
-                                    setPreviewActiveTabByBlock((p) => ({
-                                      ...p,
-                                      [block.id]: tab.id,
-                                    }))
-                                  }
-                                  style={
-                                    isActiveTab
-                                      ? {
-                                          backgroundColor: activeColor,
-                                          color: '#fffefb',
-                                        }
-                                      : { color: '#8a7e72' }
-                                  }
-                                  className="flex-1 min-w-[120px] py-2.5 px-4 rounded-full text-xs font-medium tracking-wide cursor-pointer transition-all"
+                          {activeTab && contentSafe && (
+                            <div
+                              role="tabpanel"
+                              className="hok-preview-rich text-sm font-light leading-relaxed overflow-x-clip [&_img]:max-w-full [&_img]:h-auto"
+                              dangerouslySetInnerHTML={{ __html: contentSafe }}
+                            />
+                          )}
+
+                          {footerSafe && (
+                            <div
+                              className="hok-preview-rich text-sm font-light leading-relaxed overflow-x-clip [&_img]:max-w-full [&_img]:h-auto"
+                              dangerouslySetInnerHTML={{ __html: footerSafe }}
+                            />
+                          )}
+                        </div>
+                      );
+                    })()}
+
+                  {block.type === 'calculator' &&
+                    block.calculator &&
+                    (() => {
+                      const c = block.calculator;
+                      const extraDays =
+                        previewRentalDays === 'one' ? 0 : previewRentalDays === 'two' ? 1 : 2;
+                      const extraCost = extraDays * (Number(c.rentalDailyRate) || 0);
+                      const rentalFee = (Number(c.rentalWindowPrice) || 0) + extraCost;
+                      const rentalGst = Math.round((rentalFee * (Number(c.rentalGstPct) || 18)) / 100);
+                      const rentalTotal = rentalFee + rentalGst;
+                      const prePrice =
+                        previewPrelovedChoice === 'list'
+                          ? Number(c.prelovedListPrice) || 0
+                          : Number(c.prelovedOfferPrice) || 0;
+                      const preGst = Math.round((prePrice * (Number(c.prelovedGstPct) || 5)) / 100);
+                      const preTotal = prePrice + preGst;
+
+                      return (
+                        <div className="space-y-4">
+                          <div className="flex border border-[#e8e0d4] bg-[#fffefb]">
+                            <button
+                              type="button"
+                              onClick={() => setPreviewCalcTab('rental')}
+                              className={`flex-1 py-2.5 text-xs cursor-pointer transition-colors ${previewCalcTab === 'rental'
+                                ? 'bg-[#1a1612] text-[#faf7f2]'
+                                : 'text-[#8a7e72] hover:bg-[#faf7f2]'
+                                }`}
+                            >
+                              {c.rentalTabLabel || 'A rental'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setPreviewCalcTab('preloved')}
+                              className={`flex-1 py-2.5 text-xs border-l border-[#e8e0d4] cursor-pointer transition-colors ${previewCalcTab === 'preloved'
+                                ? 'bg-[#1a1612] text-[#faf7f2]'
+                                : 'text-[#8a7e72] hover:bg-[#faf7f2]'
+                                }`}
+                            >
+                              {c.prelovedTabLabel || 'A preloved piece'}
+                            </button>
+                          </div>
+
+                          {previewCalcTab === 'rental' ? (
+                            <div className={`grid gap-5 ${isMobileMode ? 'grid-cols-1' : 'grid-cols-2'}`}>
+                              <div>
+                                <p
+                                  style={{ fontFamily: styleConfig.headingFont }}
+                                  className="italic text-base text-[#5a4f46] leading-relaxed"
                                 >
-                                  {tab.label || `Tab ${tIdx + 1}`}
-                                </button>
+                                  {c.rentalLead}
+                                </p>
+                                <div className="mt-4 text-[9px] uppercase tracking-[0.2em] font-medium text-[#9c7c45]">
+                                  DAYS OF CELEBRATIONS
+                                </div>
+                                <div className="mt-2 flex flex-wrap gap-1.5">
+                                  {(
+                                    [
+                                      { id: 'one', label: 'One day' },
+                                      { id: 'two', label: 'Two days' },
+                                      { id: 'three', label: 'Three days' },
+                                    ] as const
+                                  ).map((opt) => (
+                                    <button
+                                      key={opt.id}
+                                      type="button"
+                                      onClick={() => setPreviewRentalDays(opt.id)}
+                                      className={`px-3 py-1.5 text-xs border cursor-pointer transition-colors ${previewRentalDays === opt.id
+                                        ? 'bg-[#1a1612] border-[#1a1612] text-[#faf7f2]'
+                                        : 'bg-[#fffefb] border-[#e8e0d4] text-[#5a4f46]'
+                                        }`}
+                                    >
+                                      {opt.label}
+                                    </button>
+                                  ))}
+                                </div>
+                                {c.rentalNote && (
+                                  <p className="mt-3 text-[11px] text-[#5a4f46]">{c.rentalNote}</p>
+                                )}
+                              </div>
+
+                              <div className="bg-[#faf7f2] border border-[#e8e0d4] px-4 py-2 text-xs text-[#4f463e]">
+                                <div className="flex justify-between py-2 border-b border-[#f0eae0]">
+                                  <span>Standard rental window, 3 days</span>
+                                  <b>{formatInrPreview(c.rentalWindowPrice)}</b>
+                                </div>
+                                {extraDays > 0 && (
+                                  <div className="flex justify-between py-2 border-b border-[#f0eae0]">
+                                    <span>
+                                      {extraDays} extra day{extraDays > 1 ? 's' : ''}
+                                    </span>
+                                    <b>{formatInrPreview(extraCost)}</b>
+                                  </div>
+                                )}
+                                <div className="flex justify-between py-2 border-b border-[#f0eae0] font-medium text-[#1a1612]">
+                                  <span>Rental fee</span>
+                                  <b>{formatInrPreview(rentalFee)}</b>
+                                </div>
+                                <div className="flex justify-between py-2 border-b border-[#f0eae0]">
+                                  <span>GST at {c.rentalGstPct}%</span>
+                                  <b>{formatInrPreview(rentalGst)}</b>
+                                </div>
+                                <div className="flex justify-between py-2 border-b border-[#f0eae0]">
+                                  <span>Delivery, both journeys</span>
+                                  <b className="text-[#6b7e5a] uppercase text-[10px] tracking-wider">Free</b>
+                                </div>
+                                <div className="flex justify-between items-baseline py-2.5 border-t border-[#1a1612]">
+                                  <span style={{ fontFamily: styleConfig.headingFont }} className="text-base">
+                                    Paid at checkout
+                                  </span>
+                                  <b
+                                    style={{ fontFamily: styleConfig.headingFont }}
+                                    className="text-2xl font-normal text-[#1a1612]"
+                                  >
+                                    {formatInrPreview(rentalTotal)}
+                                  </b>
+                                </div>
+                                <div className="mt-2 p-2.5 border border-dashed border-[#c9a96e] bg-[#fffefb]">
+                                  <div className="flex justify-between text-xs">
+                                    <span>Deposit, held separately</span>
+                                    <b>{formatInrPreview(c.rentalDepositAmount)}</b>
+                                  </div>
+                                  {c.rentalDepositNote && (
+                                    <p className="text-[10.5px] text-[#8a7e72] mt-1 mb-0">
+                                      {c.rentalDepositNote}
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className={`grid gap-5 ${isMobileMode ? 'grid-cols-1' : 'grid-cols-2'}`}>
+                              <div>
+                                <p
+                                  style={{ fontFamily: styleConfig.headingFont }}
+                                  className="italic text-base text-[#5a4f46] leading-relaxed"
+                                >
+                                  {c.prelovedLead}
+                                </p>
+                                <div className="mt-4 text-[9px] uppercase tracking-[0.2em] font-medium text-[#9c7c45]">
+                                  BOUGHT AT
+                                </div>
+                                <div className="mt-2 flex flex-wrap gap-1.5">
+                                  {(
+                                    [
+                                      { id: 'list', label: 'The listed price' },
+                                      { id: 'offer', label: 'The accepted offer' },
+                                    ] as const
+                                  ).map((opt) => (
+                                    <button
+                                      key={opt.id}
+                                      type="button"
+                                      onClick={() => setPreviewPrelovedChoice(opt.id)}
+                                      className={`px-3 py-1.5 text-xs border cursor-pointer transition-colors ${previewPrelovedChoice === opt.id
+                                        ? 'bg-[#1a1612] border-[#1a1612] text-[#faf7f2]'
+                                        : 'bg-[#fffefb] border-[#e8e0d4] text-[#5a4f46]'
+                                        }`}
+                                    >
+                                      {opt.label}
+                                    </button>
+                                  ))}
+                                </div>
+                                {c.prelovedNote && (
+                                  <p className="mt-3 text-[11px] text-[#5a4f46]">{c.prelovedNote}</p>
+                                )}
+                              </div>
+
+                              <div className="bg-[#faf7f2] border border-[#e8e0d4] px-4 py-2 text-xs text-[#4f463e]">
+                                <div className="flex justify-between py-2 border-b border-[#f0eae0]">
+                                  <span>
+                                    {previewPrelovedChoice === 'list' ? 'The listed price' : 'Your accepted offer'}
+                                  </span>
+                                  <b>{formatInrPreview(prePrice)}</b>
+                                </div>
+                                <div className="flex justify-between py-2 border-b border-[#f0eae0]">
+                                  <span>GST at {c.prelovedGstPct}%</span>
+                                  <b>{formatInrPreview(preGst)}</b>
+                                </div>
+                                <div className="flex justify-between py-2 border-b border-[#f0eae0]">
+                                  <span>Delivery within India</span>
+                                  <b className="text-[#6b7e5a] uppercase text-[10px] tracking-wider">Free</b>
+                                </div>
+                                <div className="flex justify-between items-baseline py-2.5 border-t border-[#1a1612]">
+                                  <span style={{ fontFamily: styleConfig.headingFont }} className="text-base">
+                                    Paid at checkout
+                                  </span>
+                                  <b
+                                    style={{ fontFamily: styleConfig.headingFont }}
+                                    className="text-2xl font-normal text-[#1a1612]"
+                                  >
+                                    {formatInrPreview(preTotal)}
+                                  </b>
+                                </div>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+                  </div>
+                );
+
+                const previewFaqBlocks = sideVisibleBlocks.filter((b) => b.type === 'faq');
+                if (dynamicPage.faqLayout === 'split-reading' && previewFaqBlocks.length > 0) {
+                  const firstFaqIdx = sideVisibleBlocks.findIndex((b) => b.type === 'faq');
+                  let lastFaqIdx = firstFaqIdx;
+                  for (let i = sideVisibleBlocks.length - 1; i >= 0; i -= 1) {
+                    if (sideVisibleBlocks[i].type === 'faq') {
+                      lastFaqIdx = i;
+                      break;
+                    }
+                  }
+                  const topNonFaq = sideVisibleBlocks
+                    .slice(0, firstFaqIdx)
+                    .filter((b) => b.type !== 'faq');
+                  const bottomNonFaq = sideVisibleBlocks
+                    .slice(lastFaqIdx + 1)
+                    .filter((b) => b.type !== 'faq');
+
+                  const activeSideObj = sides.find((s) => s.id === activePreviewSide);
+                  const activeSec =
+                    previewFaqBlocks.find((s) => s.id === previewSplitSecId) || previewFaqBlocks[0];
+                  const secItems = Array.isArray(activeSec?.items) ? activeSec.items : [];
+                  const activeQ = secItems.find((it) => it.id === previewSplitQId) || secItems[0];
+                  const activeQIdx = activeQ ? secItems.findIndex((it) => it.id === activeQ.id) : -1;
+                  const nextQ =
+                    activeQIdx >= 0 && activeQIdx + 1 < secItems.length ? secItems[activeQIdx + 1] : null;
+                  const kickerText = activeSideObj?.sectionKicker || activeSideObj?.eyebrow || '';
+                  const headerTitle =
+                    activeSideObj?.sectionTitle || activeSideObj?.title || activeSec.heading || '';
+                  const currentVote = activeQ ? previewSplitVotes[activeQ.id] : undefined;
+
+                  return (
+                    <>
+                      {topNonFaq.map((b, idx) => renderPreviewBlock(b, idx))}
+
+                      <div
+                        data-preview-split="1"
+                        className="pt-6 pb-4 px-2 sm:px-3"
+                        style={{ borderTop: '1px solid rgba(140, 125, 108, 0.22)' }}
+                      >
+                        {/* Moment Header + Section Pill Chips */}
+                        <div className="flex flex-wrap items-end justify-between gap-4 pb-4 border-b border-[#1a1612]/80">
+                          <div className="max-w-md">
+                            {kickerText && (
+                              <div className="text-[9.5px] uppercase tracking-[0.22em] text-[#9c7c45] font-medium mb-1">
+                                {kickerText}
+                              </div>
+                            )}
+                            <h2
+                              style={{
+                                fontFamily: styleConfig.headingFont,
+                                color: styleConfig.textColor,
+                                fontSize: isMobileMode ? '26px' : '34px',
+                                fontWeight: 400,
+                                lineHeight: 1.08,
+                                margin: 0,
+                              }}
+                            >
+                              {renderHeroTitleWithItalic(
+                                headerTitle,
+                                activeSideObj?.sectionItalicWord,
+                              )}
+                            </h2>
+                            {activeSideObj?.sectionSubtitle && (
+                              <p className="mt-1.5 text-xs text-[#6e6358] leading-relaxed">
+                                {activeSideObj.sectionSubtitle}
+                              </p>
+                            )}
+                          </div>
+
+                          {previewFaqBlocks.length > 1 && (
+                            <div className="flex flex-wrap gap-1.5">
+                              {previewFaqBlocks.map((sec) => {
+                                const isChipAct = sec.id === activeSec.id;
+                                return (
+                                  <button
+                                    key={sec.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setPreviewSplitSecId(sec.id);
+                                      setPreviewSplitQId(sec.items?.[0]?.id || '');
+                                    }}
+                                    className={`px-3 py-1.5 rounded-full text-[11px] border cursor-pointer transition-colors inline-flex items-center gap-1.5 ${
+                                      isChipAct
+                                        ? 'bg-[#1a1612] border-[#1a1612] text-[#faf7f2]'
+                                        : 'bg-[#fffefb] border-[#e6dccb] text-[#1a1612] hover:border-[#c9a96e]'
+                                    }`}
+                                  >
+                                    <span>{sec.heading || sec.barLabel || 'Section'}</span>
+                                    <b className="font-medium opacity-70 text-[10px]">
+                                      {Array.isArray(sec.items) ? sec.items.length : 0}
+                                    </b>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+
+                        {activeSec.careNoteHtml && (
+                          <div
+                            className="hok-preview-rich mt-4 text-xs"
+                            dangerouslySetInnerHTML={{
+                              __html: sanitizeRichHtmlAdmin(
+                                enhanceDynamicRichHtml(activeSec.careNoteHtml),
+                              ),
+                            }}
+                          />
+                        )}
+
+                        {activeSec.showRentalPlanner &&
+                          (() => {
+                            const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+                            const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+                            const today = new Date();
+                            today.setHours(0, 0, 0, 0);
+                            let ev = new Date(previewPlanDate);
+                            if (Number.isNaN(ev.getTime())) {
+                              ev = new Date();
+                              ev.setDate(today.getDate() + 30);
+                            }
+                            ev.setHours(0, 0, 0, 0);
+                            const peak = [0, 1, 3, 4, 5, 10, 11].includes(ev.getMonth());
+                            const bookBy = new Date(ev);
+                            bookBy.setDate(ev.getDate() - (peak ? 28 : 10));
+                            const isUrgent = bookBy <= today;
+                            const arrives = new Date(ev);
+                            arrives.setDate(ev.getDate() - 2);
+                            const collected = new Date(arrives);
+                            collected.setDate(arrives.getDate() + (previewPlanDays - 1));
+                            const dep = new Date(collected);
+                            dep.setDate(collected.getDate() + 1);
+                            let added = 0;
+                            while (added < 5) {
+                              dep.setDate(dep.getDate() + 1);
+                              if (dep.getDay() !== 0 && dep.getDay() !== 6) added += 1;
+                            }
+                            const fmt = (dt: Date) => ({
+                              dm: `${dt.getDate()} ${months[dt.getMonth()]}`,
+                              wd: days[dt.getDay()],
+                            });
+                            const planNote = isUrgent
+                              ? 'Your event is coming up soon — message us on WhatsApp to confirm expedited availability.'
+                              : peak
+                                ? 'Peak wedding season: the most loved pieces go early, so we suggest booking 3 to 4 weeks ahead.'
+                                : '';
+                            const pSteps = [
+                              { num: 1, label: 'BOOK BY', d: fmt(isUrgent ? today : bookBy), isUrgent },
+                              { num: 2, label: 'ARRIVES', d: fmt(arrives) },
+                              { num: 3, label: 'YOUR EVENT', d: fmt(ev), isEv: true },
+                              { num: 4, label: 'COLLECTED', d: fmt(collected) },
+                              { num: 5, label: 'DEPOSIT BACK BY', d: fmt(dep) },
+                            ];
+                            const isCompactPlan = !fullScreenPreview && !isMobileMode;
+                            return (
+                              <div className={`mt-4 bg-[#15110D] text-[#FAF7F2] space-y-5 ${isCompactPlan ? 'p-4' : 'p-5 md:p-6'}`}>
+                                <div className="flex flex-wrap items-start justify-between gap-3">
+                                  <div>
+                                    <h3
+                                      style={{ fontFamily: styleConfig.headingFont }}
+                                      className="text-xl font-normal text-[#FAF7F2] m-0 leading-tight"
+                                    >
+                                      Your rental, <em style={{ fontStyle: 'italic', color: '#C9A96E' }}>date by date</em>
+                                    </h3>
+                                    {planNote && (
+                                      <p className="mt-1.5 text-[11px] text-[#E2C99A] m-0 leading-snug">
+                                        {planNote}
+                                      </p>
+                                    )}
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="text-[10.5px] text-[#FAF7F2]/70">Your event date</span>
+                                    <input
+                                      type="date"
+                                      value={previewPlanDate}
+                                      onChange={(e) => setPreviewPlanDate(e.target.value)}
+                                      style={{ colorScheme: 'dark' }}
+                                      className="border border-white/25 bg-white/5 text-[#FAF7F2] px-2.5 py-1.5 text-[11px] outline-none focus:border-[#C9A96E]"
+                                    />
+                                    <div className="inline-flex border border-[#C9A96E]/45">
+                                      {([4, 7] as const).map((d) => (
+                                        <button
+                                          key={d}
+                                          type="button"
+                                          onClick={() => setPreviewPlanDays(d)}
+                                          className={`px-2.5 py-1.5 text-[10.5px] cursor-pointer transition-colors ${
+                                            previewPlanDays === d
+                                              ? 'bg-[#C9A96E] text-[#15110D] font-medium'
+                                              : 'bg-transparent text-[#FAF7F2]/85 hover:bg-white/5'
+                                          }`}
+                                        >
+                                          {d === 4 ? 'Standard · 4 days' : 'Extended · 7 days'}
+                                        </button>
+                                      ))}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <div className={`relative grid pt-1 ${isCompactPlan ? 'gap-1.5' : 'gap-3'} ${isMobileMode ? 'grid-cols-2' : 'grid-cols-5'}`}>
+                                  {!isMobileMode && (
+                                    <>
+                                      <div
+                                        aria-hidden="true"
+                                        style={{ left: '10%', right: '10%', top: isCompactPlan ? '18px' : '22px' }}
+                                        className="absolute h-px bg-white/15 z-0"
+                                      />
+                                      <div
+                                        aria-hidden="true"
+                                        style={{
+                                          left: '30%',
+                                          right: '30%',
+                                          top: isCompactPlan ? '15px' : '19px',
+                                          background: 'rgba(201, 169, 110, 0.28)',
+                                        }}
+                                        className="absolute h-1.5 rounded-full z-[1]"
+                                      />
+                                    </>
+                                  )}
+                                  {pSteps.map((st) => (
+                                    <div key={st.num} className="relative z-[2] min-w-0 flex flex-col items-center text-center">
+                                      <div
+                                        style={{
+                                          fontFamily: styleConfig.headingFont,
+                                          ...(st.isEv
+                                            ? { boxShadow: '0 0 0 5px rgba(201, 169, 110, 0.22)' }
+                                            : {}),
+                                        }}
+                                        className={`rounded-full flex items-center justify-center mb-2.5 border ${
+                                          isCompactPlan ? 'w-8 h-8 text-xs' : 'w-9 h-9 text-sm'
+                                        } ${
+                                          st.isEv
+                                            ? 'bg-[#C9A96E] border-[#C9A96E] text-[#15110D] font-semibold'
+                                            : 'bg-[#15110D] border-[#C9A96E]/45 text-[#E2C99A]'
+                                        }`}
+                                      >
+                                        {st.num}
+                                      </div>
+                                      <div
+                                        className={`text-[#FAF7F2]/65 uppercase leading-tight ${
+                                          isCompactPlan ? 'text-[8px] tracking-[0.1em]' : 'text-[8.5px] tracking-[0.14em]'
+                                        }`}
+                                      >
+                                        {st.label}
+                                      </div>
+                                      <div
+                                        style={{ fontFamily: styleConfig.headingFont }}
+                                        className={`font-normal text-[#FAF7F2] leading-tight mt-0.5 ${
+                                          isCompactPlan ? 'text-[15px]' : 'text-lg'
+                                        }`}
+                                      >
+                                        {st.d.dm}
+                                      </div>
+                                      <div className="text-[10px] text-[#FAF7F2]/55">{st.d.wd}</div>
+                                    </div>
+                                  ))}
+                                </div>
+
+                                <p className="pt-3 border-t border-white/10 text-[10.5px] leading-relaxed text-[#FAF7F2]/55 m-0">
+                                  Your piece reaches you 2 days before your event and your window starts that day. We collect it
+                                  within 24 hours of your window ending, inspect it within 24 hours, and refund your deposit
+                                  within 3 to 5 business days. Exact dates are confirmed at checkout.
+                                </p>
+                              </div>
+                            );
+                          })()}
+
+                        {/* Split Grid: Left Questions + Right Reading Pane Card */}
+                        <div
+                          className={`mt-5 grid gap-5 items-start ${
+                            isMobileMode ? 'grid-cols-1' : 'grid-cols-12'
+                          }`}
+                        >
+                          <div
+                            className={`${
+                              isMobileMode ? '' : 'col-span-5'
+                            } border-t border-[#e8e0d4]`}
+                          >
+                            {secItems.map((qItem, qIdx) => {
+                              const qId = qItem.id || `prev-sq-${qIdx}`;
+                              const isCur = activeQ?.id === qId;
+                              return (
+                                <div
+                                  key={qId}
+                                  id={`preview-target-${qId}`}
+                                  className={`border-b border-[#e8e0d4] transition-colors ${
+                                    isCur ? 'bg-[#c9a96e]/10' : 'hover:bg-[#faf7f2]'
+                                  }`}
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => setPreviewSplitQId(qId)}
+                                    className="w-full text-left px-3 py-3 flex items-center justify-between gap-2 cursor-pointer"
+                                  >
+                                    <span
+                                      style={{ fontFamily: styleConfig.headingFont }}
+                                      className="text-[15.5px] leading-snug text-[#1a1612] flex-1"
+                                    >
+                                      {qItem.question}
+                                    </span>
+                                    {qItem.badgeText && (
+                                      <span className="text-[8.5px] uppercase tracking-[0.14em] text-[#8a7e72] shrink-0">
+                                        • {qItem.badgeText}
+                                      </span>
+                                    )}
+                                    <ChevronRight
+                                      className={`w-3.5 h-3.5 text-[#9c7c45] shrink-0 transition-transform ${
+                                        isCur ? 'rotate-90' : ''
+                                      }`}
+                                    />
+                                  </button>
+                                  {isMobileMode && isCur && (
+                                    <div
+                                      className="px-3 pb-3 text-xs leading-relaxed text-[#3e342c] [&_p]:mb-2 [&_ul]:list-disc [&_ul]:pl-5"
+                                      dangerouslySetInnerHTML={{
+                                        __html: sanitizeRichHtmlAdmin(qItem.answerHtml || ''),
+                                      }}
+                                    />
+                                  )}
+                                </div>
                               );
                             })}
                           </div>
-                        )}
 
-                        {activeTab && contentSafe && (
-                          <div
-                            role="tabpanel"
-                            className="hok-preview-rich text-sm font-light leading-relaxed overflow-x-clip [&_img]:max-w-full [&_img]:h-auto"
-                            dangerouslySetInnerHTML={{ __html: contentSafe }}
-                          />
-                        )}
-
-                        {footerSafe && (
-                          <div
-                            className="hok-preview-rich text-sm font-light leading-relaxed overflow-x-clip [&_img]:max-w-full [&_img]:h-auto"
-                            dangerouslySetInnerHTML={{ __html: footerSafe }}
-                          />
-                        )}
+                          {!isMobileMode && activeQ && (
+                            <div className="col-span-7 bg-[#fffefb] border border-[#e8e0d4] p-5 shadow-2xs sticky top-12">
+                              <div className="flex items-center gap-2 text-[9.5px] uppercase tracking-[0.18em] text-[#9c7c45] font-semibold mb-2">
+                                <span className="inline-block w-4 h-px bg-[#c9a96e]" />
+                                <span>{activeSec.heading || activeSideObj?.title || 'DETAILS'}</span>
+                                {activeQ.badgeText && (
+                                  <span className="ml-auto text-[#8a7e72]">• {activeQ.badgeText}</span>
+                                )}
+                              </div>
+                              <h3
+                                style={{ fontFamily: styleConfig.headingFont }}
+                                className="text-xl font-normal text-[#1a1612] leading-snug mb-3"
+                              >
+                                {activeQ.question}
+                              </h3>
+                              <div
+                                className="text-xs leading-relaxed text-[#3e342c] [&_p]:mb-2.5 [&_ul]:list-disc [&_ul]:pl-5"
+                                dangerouslySetInnerHTML={{
+                                  __html: sanitizeRichHtmlAdmin(activeQ.answerHtml || ''),
+                                }}
+                              />
+                              {nextQ && (
+                                <div className="mt-4 pt-3 border-t border-[#f0eae0] text-[11px] text-[#6e6358] flex items-baseline gap-2">
+                                  <span>Next</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => setPreviewSplitQId(nextQ.id)}
+                                    className="text-left text-[#1a1612] border-b border-[#c9a96e] cursor-pointer"
+                                  >
+                                    {nextQ.question}
+                                  </button>
+                                </div>
+                              )}
+                              <div className="mt-4 pt-3 border-t border-[#f0eae0] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#6e6358]">
+                                <div className="inline-flex items-center gap-1.5">
+                                  <span>Did this help?</span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setPreviewSplitVotes((p) => ({ ...p, [activeQ.id]: 'yes' }))
+                                    }
+                                    className={`px-2 py-0.5 border cursor-pointer ${
+                                      currentVote === 'yes'
+                                        ? 'bg-[#1a1612] border-[#1a1612] text-[#faf7f2]'
+                                        : 'bg-[#fffefb] border-[#e8e0d4] text-[#1a1612]'
+                                    }`}
+                                  >
+                                    Yes
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setPreviewSplitVotes((p) => ({ ...p, [activeQ.id]: 'no' }))
+                                    }
+                                    className={`px-2 py-0.5 border cursor-pointer ${
+                                      currentVote === 'no'
+                                        ? 'bg-[#1a1612] border-[#1a1612] text-[#faf7f2]'
+                                        : 'bg-[#fffefb] border-[#e8e0d4] text-[#1a1612]'
+                                    }`}
+                                  >
+                                    Not quite
+                                  </button>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const link = `${window.location.origin}${activeTarget.liveUrl}#${activeQ.id}`;
+                                    navigator.clipboard?.writeText(link);
+                                    toast.success('Answer link copied');
+                                  }}
+                                  className="hover:text-[#1a1612] cursor-pointer"
+                                >
+                                  Copy link
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
                       </div>
-                    );
-                  })()}
-              </div>
-            ))}
+
+                      {bottomNonFaq.map((b, idx) =>
+                        renderPreviewBlock(b, firstFaqIdx + 1 + idx),
+                      )}
+                    </>
+                  );
+                }
+
+                return sideVisibleBlocks.map(renderPreviewBlock);
+              })()}
+            </div>
           </div>
-        </div>
-      )}
-    </div>
+        )}
+      </div>
     );
   };
 
@@ -1647,7 +3190,7 @@ export const PagesEditorTab: React.FC<PagesEditorTabProps> = ({
                     className="w-full px-3 py-1.5 bg-[#fcfaf7] border border-[#d9cbb4] rounded text-xs outline-none focus:border-[#b8964e]"
                   />
                 </div>
-                <div className="pt-1">
+                <div className="pt-1 flex flex-wrap items-center gap-x-5 gap-y-2">
                   <label className="inline-flex items-center gap-2 text-[11px] font-medium text-[#4f463e] cursor-pointer select-none">
                     <input
                       type="checkbox"
@@ -1657,8 +3200,182 @@ export const PagesEditorTab: React.FC<PagesEditorTabProps> = ({
                     />
                     <span>Full-Width Editorial Layout (Edge-to-Edge, Hide Breadcrumb)</span>
                   </label>
+                  <label className="inline-flex items-center gap-2 text-[11px] font-medium text-[#4f463e] cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={dynamicPage.enableAnimations !== false}
+                      onChange={(e) => updateDyn({ enableAnimations: e.target.checked })}
+                      className="rounded border-[#d9cbb4] accent-[#b8964e] cursor-pointer"
+                    />
+                    <span>Interactive Animations &amp; Hover Effects (Orbit, Cards, Buttons)</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 text-[11px] font-medium text-[#4f463e] cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={dynamicPage.showScrollProgress !== false}
+                      disabled={dynamicPage.enableAnimations === false}
+                      onChange={(e) => updateDyn({ showScrollProgress: e.target.checked })}
+                      className="rounded border-[#d9cbb4] accent-[#b8964e] cursor-pointer disabled:opacity-40"
+                    />
+                    <span>Scroll Progress Bar</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 text-[11px] font-medium text-[#4f463e] cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(dynamicPage.enableSearch)}
+                      onChange={(e) => updateDyn({ enableSearch: e.target.checked })}
+                      className="rounded border-[#d9cbb4] accent-[#b8964e] cursor-pointer"
+                    />
+                    <span>Live FAQ Search Bar</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 text-[11px] font-medium text-[#4f463e] cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(dynamicPage.enableSectionBar)}
+                      onChange={(e) => updateDyn({ enableSectionBar: e.target.checked })}
+                      className="rounded border-[#d9cbb4] accent-[#b8964e] cursor-pointer"
+                    />
+                    <span>Sticky Section Jump Bar</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 text-[11px] font-medium text-[#4f463e] cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(dynamicPage.showFloatingWhatsApp)}
+                      onChange={(e) => updateDyn({ showFloatingWhatsApp: e.target.checked })}
+                      className="rounded border-[#d9cbb4] accent-[#b8964e] cursor-pointer"
+                    />
+                    <span>Floating WhatsApp Concierge</span>
+                  </label>
                 </div>
               </div>
+
+              {/* Editable Perspective / Moment Cards (for Pricing, Refunds, FAQs Arch Cards) */}
+              {Array.isArray(dynamicPage.sides) && dynamicPage.sides.length > 0 && (
+                <div className="bg-white border border-[#e6dccb] rounded-lg p-4 space-y-3 shadow-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#f0e9dd] pb-2">
+                    <span className="text-xs font-bold text-[#1a1612]">
+                      Perspective / Moment Cards ({dynamicPage.sides.filter((s) => !s.isHiddenCard).length})
+                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        value={dynamicPage.faqLayout || 'accordion'}
+                        onChange={(e) =>
+                          updateDyn({
+                            faqLayout: e.target.value as 'accordion' | 'split-reading',
+                          })
+                        }
+                        className="px-2.5 py-1 bg-[#faf7f2] border border-[#d9cbb4] rounded text-[11px] text-[#1a1612]"
+                        title="Choose how FAQ sections render on preview & live site"
+                      >
+                        <option value="accordion">Expandable FAQ Accordions</option>
+                        <option value="split-reading">Split-Pane Reading View (FAQs Style)</option>
+                      </select>
+                      <select
+                        value={dynamicPage.sidesStyle || 'bar'}
+                        onChange={(e) =>
+                          updateDyn({
+                            sidesStyle: e.target.value as 'bar' | 'arch-cards',
+                          })
+                        }
+                        className="px-2.5 py-1 bg-[#faf7f2] border border-[#d9cbb4] rounded text-[11px] text-[#1a1612]"
+                      >
+                        <option value="bar">Standard Switcher Bar</option>
+                        <option value="arch-cards">Arch Moment Cards (Dark Gradients + SVG Arch)</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {dynamicPage.sidesStyle === 'arch-cards' && (
+                    <div>
+                      <label className="block text-[10px] font-semibold uppercase text-[#6e6358] mb-1">
+                        Section Prompt Label
+                      </label>
+                      <input
+                        type="text"
+                        value={dynamicPage.sidesLabel || ''}
+                        onChange={(e) => updateDyn({ sidesLabel: e.target.value })}
+                        placeholder="e.g. Or choose where you are"
+                        className="w-full px-2.5 py-1.5 bg-[#fcfaf7] border border-[#d9cbb4] rounded text-xs outline-none focus:border-[#b8964e]"
+                      />
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {dynamicPage.sides.map((sideItem, sIdx) => (
+                      <div
+                        key={sideItem.id}
+                        className="p-2.5 rounded border border-[#e8dfd0] bg-[#fcfaf7] space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-[#9c7c45]">
+                            {sideItem.isHiddenCard ? 'Hidden Link View' : `Card ${sIdx + 1}`} · #{sideItem.id}
+                          </span>
+                          {sideItem.dotColor && (
+                            <span
+                              className="w-2.5 h-2.5 rounded-full shrink-0"
+                              style={{ backgroundColor: sideItem.dotColor }}
+                            />
+                          )}
+                        </div>
+                        <input
+                          type="text"
+                          value={sideItem.eyebrow}
+                          onChange={(e) =>
+                            updateDyn({
+                              sides: (dynamicPage.sides || []).map((x) =>
+                                x.id === sideItem.id ? { ...x, eyebrow: e.target.value } : x,
+                              ),
+                            })
+                          }
+                          placeholder="Eyebrow (e.g. RENT & PRELOVED)"
+                          className="w-full px-2 py-1 bg-white border border-[#e3d7c3] rounded text-[11px]"
+                        />
+                        <input
+                          type="text"
+                          value={sideItem.title}
+                          onChange={(e) =>
+                            updateDyn({
+                              sides: (dynamicPage.sides || []).map((x) =>
+                                x.id === sideItem.id ? { ...x, title: e.target.value } : x,
+                              ),
+                            })
+                          }
+                          placeholder="Card Title"
+                          className="w-full px-2 py-1 bg-white border border-[#e3d7c3] rounded text-[11px] font-medium"
+                        />
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <input
+                            type="text"
+                            value={sideItem.countLabel || ''}
+                            onChange={(e) =>
+                              updateDyn({
+                                sides: (dynamicPage.sides || []).map((x) =>
+                                  x.id === sideItem.id ? { ...x, countLabel: e.target.value } : x,
+                                ),
+                              })
+                            }
+                            placeholder="Count (e.g. 46 answers)"
+                            className="w-full px-2 py-1 bg-white border border-[#e3d7c3] rounded text-[10.5px]"
+                          />
+                          <input
+                            type="text"
+                            value={sideItem.bgGradient || ''}
+                            onChange={(e) =>
+                              updateDyn({
+                                sides: (dynamicPage.sides || []).map((x) =>
+                                  x.id === sideItem.id ? { ...x, bgGradient: e.target.value } : x,
+                                ),
+                              })
+                            }
+                            placeholder="Background gradient / color"
+                            className="w-full px-2 py-1 bg-white border border-[#e3d7c3] rounded text-[10.5px] font-mono"
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* 2. Dynamic Added Blocks List */}
               {dynamicPage.blocks.length === 0 ? (
@@ -1692,10 +3409,14 @@ export const PagesEditorTab: React.FC<PagesEditorTabProps> = ({
                     block.type === 'rich'
                       ? 'Rich Content'
                       : block.type === 'table'
-                      ? 'Table'
-                      : block.type === 'tabs'
-                      ? 'Interactive Tabs'
-                      : 'FAQ Accordion';
+                        ? block.isLedgerCard
+                          ? 'Ledger Table'
+                          : 'Table'
+                        : block.type === 'tabs'
+                          ? 'Interactive Tabs'
+                          : block.type === 'calculator'
+                            ? 'Calculator'
+                            : 'FAQ Accordion';
 
                   return (
                     <div
@@ -1720,6 +3441,16 @@ export const PagesEditorTab: React.FC<PagesEditorTabProps> = ({
                           <span className="text-xs font-semibold text-[#1a1612] truncate">
                             {block.heading.trim() || block.cardLabel?.trim() || `Section ${bIdx + 1}`}
                           </span>
+                          {block.side && block.side !== 'all' && (
+                            <span className="text-[9.5px] font-semibold px-1.5 py-0.5 rounded bg-[#eef2eb] text-[#455a34] border border-[#cad7c1] shrink-0 uppercase">
+                              {block.side}
+                            </span>
+                          )}
+                          {(block.animation && block.animation !== 'none') && (
+                            <span className="text-[9.5px] font-medium px-1.5 py-0.5 rounded bg-[#f5efe3] text-[#7c5d26] border border-[#e6d7bd] shrink-0">
+                              {block.animation}
+                            </span>
+                          )}
                         </div>
 
                         <div
@@ -1747,11 +3478,10 @@ export const PagesEditorTab: React.FC<PagesEditorTabProps> = ({
                           <button
                             type="button"
                             onClick={() => updateBlock(block.id, { hidden: !block.hidden })}
-                            className={`px-2 py-0.5 rounded text-[10px] font-medium flex items-center gap-1 cursor-pointer ${
-                              block.hidden
-                                ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                                : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                            }`}
+                            className={`px-2 py-0.5 rounded text-[10px] font-medium flex items-center gap-1 cursor-pointer ${block.hidden
+                              ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                              : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              }`}
                           >
                             {block.hidden ? (
                               <>
@@ -1776,7 +3506,7 @@ export const PagesEditorTab: React.FC<PagesEditorTabProps> = ({
 
                       {isOpen && (
                         <div className="p-4 space-y-3">
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                             <div>
                               <label className="block text-[11px] font-semibold text-[#1a1612] mb-1">
                                 Section Heading (Optional)
@@ -1805,7 +3535,74 @@ export const PagesEditorTab: React.FC<PagesEditorTabProps> = ({
                                 className="w-full px-3 py-1.5 bg-[#fcfaf7] border border-[#d9cbb4] rounded text-xs"
                               />
                             </div>
+                            <div>
+                              <label className="block text-[11px] font-semibold text-[#1a1612] mb-1">
+                                Entrance Animation
+                              </label>
+                              <select
+                                value={block.animation || 'fade-up'}
+                                onChange={(e) =>
+                                  updateBlock(block.id, {
+                                    animation: e.target.value as DynamicBlockAnimation,
+                                  })
+                                }
+                                className="w-full px-2.5 py-1.5 bg-[#fcfaf7] border border-[#d9cbb4] rounded text-xs cursor-pointer"
+                              >
+                                <option value="fade-up">Fade Up (Editorial)</option>
+                                <option value="fade-in">Fade In (Soft)</option>
+                                <option value="slide-left">Slide Left</option>
+                                <option value="scale-in">Scale In (Zoom)</option>
+                                <option value="none">None (Instant)</option>
+                              </select>
+                            </div>
                           </div>
+                          {Array.isArray(dynamicPage.sides) && dynamicPage.sides.length > 0 && (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                              <div>
+                                <label className="block text-[11px] font-semibold text-[#1a1612] mb-1">
+                                  Perspective Side Visibility
+                                </label>
+                                <select
+                                  value={block.side || 'all'}
+                                  onChange={(e) => updateBlock(block.id, { side: e.target.value })}
+                                  className="w-full px-2.5 py-1.5 bg-[#fcfaf7] border border-[#d9cbb4] rounded text-xs cursor-pointer"
+                                >
+                                  <option value="all">All sides (Shared)</option>
+                                  {dynamicPage.sides.map((s) => (
+                                    <option key={s.id} value={s.id}>
+                                      {s.title} ({s.id})
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                                <div>
+                                  <label className="block text-[11px] font-semibold text-[#1a1612] mb-1">
+                                    Section Jump Bar Label (Optional)
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={block.barLabel || ''}
+                                    onChange={(e) => updateBlock(block.id, { barLabel: e.target.value })}
+                                    placeholder="Short jump-bar label..."
+                                    className="w-full px-3 py-1.5 bg-[#fcfaf7] border border-[#d9cbb4] rounded text-xs"
+                                  />
+                                </div>
+                              </div>
+                          )}
+
+                          {block.type === 'faq' && (
+                            <label className="inline-flex items-center gap-2 text-[11px] font-medium text-[#1a1612] cursor-pointer pt-1">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(block.showRentalPlanner)}
+                                onChange={(e) =>
+                                  updateBlock(block.id, { showRentalPlanner: e.target.checked })
+                                }
+                                className="rounded border-[#d9cbb4] text-[#c9a96e] focus:ring-[#c9a96e]"
+                              />
+                              Show Interactive &ldquo;Your rental, date by date&rdquo; Planner
+                            </label>
+                          )}
 
                           {/* Rich Word Paste Block */}
                           {block.type === 'rich' && (
@@ -1900,9 +3697,8 @@ export const PagesEditorTab: React.FC<PagesEditorTabProps> = ({
                                     </div>
 
                                     <div
-                                      className={`grid gap-2 ${
-                                        block.columnsCount === 2 ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2'
-                                      }`}
+                                      className={`grid gap-2 ${block.columnsCount === 2 ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2'
+                                        }`}
                                     >
                                       <div className="space-y-1.5">
                                         <input
@@ -1927,6 +3723,19 @@ export const PagesEditorTab: React.FC<PagesEditorTabProps> = ({
                                           placeholder={`${block.col1Header || 'Col 1'} — Small Note`}
                                           className="w-full px-2.5 py-1 bg-white border border-[#d9cbb4] rounded text-xs"
                                         />
+                                        {block.isLedgerCard && (
+                                          <input
+                                            type="text"
+                                            value={row.col1TargetId || ''}
+                                            onChange={(e) =>
+                                              updateTableRow(block.id, row.id, {
+                                                col1TargetId: e.target.value,
+                                              })
+                                            }
+                                            placeholder="Jump target FAQ ID (e.g. r-price)"
+                                            className="w-full px-2.5 py-1 bg-[#faf7f2] border border-[#e6dccb] rounded text-[11px] font-mono text-[#6e6358]"
+                                          />
+                                        )}
                                       </div>
 
                                       {block.columnsCount !== 2 && (
@@ -1953,6 +3762,19 @@ export const PagesEditorTab: React.FC<PagesEditorTabProps> = ({
                                             placeholder={`${block.col2Header || 'Col 2'} — Small Note`}
                                             className="w-full px-2.5 py-1 bg-white border border-[#d9cbb4] rounded text-xs"
                                           />
+                                          {block.isLedgerCard && (
+                                            <input
+                                              type="text"
+                                              value={row.col2TargetId || ''}
+                                              onChange={(e) =>
+                                                updateTableRow(block.id, row.id, {
+                                                  col2TargetId: e.target.value,
+                                                })
+                                              }
+                                              placeholder="Jump target FAQ ID (optional)"
+                                              className="w-full px-2.5 py-1 bg-[#faf7f2] border border-[#e6dccb] rounded text-[11px] font-mono text-[#6e6358]"
+                                            />
+                                          )}
                                         </div>
                                       )}
                                     </div>
@@ -2206,11 +4028,10 @@ export const PagesEditorTab: React.FC<PagesEditorTabProps> = ({
                                                 [block.id]: tab.id,
                                               }));
                                             }}
-                                            className={`px-3 py-1.5 rounded-md text-xs font-semibold border cursor-pointer transition-colors ${
-                                              isSelected
-                                                ? 'bg-[#1e1412] text-white border-[#1e1412]'
-                                                : 'bg-white text-[#1a1612] border-[#d9cbb4] hover:bg-[#f5efe4]'
-                                            }`}
+                                            className={`px-3 py-1.5 rounded-md text-xs font-semibold border cursor-pointer transition-colors ${isSelected
+                                              ? 'bg-[#1e1412] text-white border-[#1e1412]'
+                                              : 'bg-white text-[#1a1612] border-[#d9cbb4] hover:bg-[#f5efe4]'
+                                              }`}
                                           >
                                             {tab.label.trim() || `Tab ${tIdx + 1}`}
                                             {tab.sublabel ? ` (${tab.sublabel})` : ''}
@@ -2338,6 +4159,137 @@ export const PagesEditorTab: React.FC<PagesEditorTabProps> = ({
                                 </div>
                               );
                             })()}
+
+                          {/* Interactive Worked Examples Calculator Editor */}
+                          {block.type === 'calculator' &&
+                            block.calculator &&
+                            (() => {
+                              const calc = block.calculator;
+                              const patchCalc = (patch: Partial<DynamicCalculatorConfig>) =>
+                                updateBlock(block.id, {
+                                  calculator: { ...calc, ...patch },
+                                });
+
+                              return (
+                                <div className="space-y-3 bg-[#faf7f2] border border-[#eee5d7] rounded p-3">
+                                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#8F5E16]">
+                                    Rental Example Settings
+                                  </div>
+                                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                                    <div>
+                                      <label className="block text-[10px] font-semibold text-[#6e6358] mb-1">
+                                        Rental 3-Day Price (₹)
+                                      </label>
+                                      <input
+                                        type="number"
+                                        value={calc.rentalWindowPrice}
+                                        onChange={(e) =>
+                                          patchCalc({ rentalWindowPrice: Number(e.target.value) || 0 })
+                                        }
+                                        className="w-full px-2.5 py-1 bg-white border border-[#d9cbb4] rounded text-xs"
+                                      />
+                                    </div>
+                                    <div>
+                                      <label className="block text-[10px] font-semibold text-[#6e6358] mb-1">
+                                        Extra Day Rate (₹)
+                                      </label>
+                                      <input
+                                        type="number"
+                                        value={calc.rentalDailyRate}
+                                        onChange={(e) =>
+                                          patchCalc({ rentalDailyRate: Number(e.target.value) || 0 })
+                                        }
+                                        className="w-full px-2.5 py-1 bg-white border border-[#d9cbb4] rounded text-xs"
+                                      />
+                                    </div>
+                                    <div>
+                                      <label className="block text-[10px] font-semibold text-[#6e6358] mb-1">
+                                        Rental GST (%)
+                                      </label>
+                                      <input
+                                        type="number"
+                                        value={calc.rentalGstPct}
+                                        onChange={(e) =>
+                                          patchCalc({ rentalGstPct: Number(e.target.value) || 0 })
+                                        }
+                                        className="w-full px-2.5 py-1 bg-white border border-[#d9cbb4] rounded text-xs"
+                                      />
+                                    </div>
+                                    <div>
+                                      <label className="block text-[10px] font-semibold text-[#6e6358] mb-1">
+                                        Deposit Held (₹)
+                                      </label>
+                                      <input
+                                        type="number"
+                                        value={calc.rentalDepositAmount}
+                                        onChange={(e) =>
+                                          patchCalc({ rentalDepositAmount: Number(e.target.value) || 0 })
+                                        }
+                                        className="w-full px-2.5 py-1 bg-white border border-[#d9cbb4] rounded text-xs"
+                                      />
+                                    </div>
+                                  </div>
+                                  <input
+                                    type="text"
+                                    value={calc.rentalLead}
+                                    onChange={(e) => patchCalc({ rentalLead: e.target.value })}
+                                    placeholder="Rental example sentence..."
+                                    className="w-full px-2.5 py-1 bg-white border border-[#d9cbb4] rounded text-xs"
+                                  />
+                                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#8F5E16] pt-1">
+                                    Preloved Example Settings
+                                  </div>
+                                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                    <div>
+                                      <label className="block text-[10px] font-semibold text-[#6e6358] mb-1">
+                                        Listed Price (₹)
+                                      </label>
+                                      <input
+                                        type="number"
+                                        value={calc.prelovedListPrice}
+                                        onChange={(e) =>
+                                          patchCalc({ prelovedListPrice: Number(e.target.value) || 0 })
+                                        }
+                                        className="w-full px-2.5 py-1 bg-white border border-[#d9cbb4] rounded text-xs"
+                                      />
+                                    </div>
+                                    <div>
+                                      <label className="block text-[10px] font-semibold text-[#6e6358] mb-1">
+                                        Accepted Offer (₹)
+                                      </label>
+                                      <input
+                                        type="number"
+                                        value={calc.prelovedOfferPrice}
+                                        onChange={(e) =>
+                                          patchCalc({ prelovedOfferPrice: Number(e.target.value) || 0 })
+                                        }
+                                        className="w-full px-2.5 py-1 bg-white border border-[#d9cbb4] rounded text-xs"
+                                      />
+                                    </div>
+                                    <div>
+                                      <label className="block text-[10px] font-semibold text-[#6e6358] mb-1">
+                                        Preloved GST (%)
+                                      </label>
+                                      <input
+                                        type="number"
+                                        value={calc.prelovedGstPct}
+                                        onChange={(e) =>
+                                          patchCalc({ prelovedGstPct: Number(e.target.value) || 0 })
+                                        }
+                                        className="w-full px-2.5 py-1 bg-white border border-[#d9cbb4] rounded text-xs"
+                                      />
+                                    </div>
+                                  </div>
+                                  <input
+                                    type="text"
+                                    value={calc.prelovedLead}
+                                    onChange={(e) => patchCalc({ prelovedLead: e.target.value })}
+                                    placeholder="Preloved example sentence..."
+                                    className="w-full px-2.5 py-1 bg-white border border-[#d9cbb4] rounded text-xs"
+                                  />
+                                </div>
+                              );
+                            })()}
                         </div>
                       )}
                     </div>
@@ -2350,7 +4302,7 @@ export const PagesEditorTab: React.FC<PagesEditorTabProps> = ({
                 <div className="text-[10px] font-bold uppercase tracking-wider text-[#6e6358]">
                   Add Dynamic Block
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
                   <button
                     type="button"
                     onClick={() => addBlock('rich')}
@@ -2383,6 +4335,14 @@ export const PagesEditorTab: React.FC<PagesEditorTabProps> = ({
                     <Layers className="w-3.5 h-3.5" />
                     + Interactive Tabs
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => addBlock('calculator')}
+                    className="py-2.5 px-3 rounded-md border border-dashed border-[#c9b48d] bg-[#fdfaf5] hover:bg-[#f7efe0] text-xs font-semibold text-[#8F5E16] flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Calculator className="w-3.5 h-3.5" />
+                    + Interactive Calculator
+                  </button>
                 </div>
               </div>
             </>
@@ -2407,9 +4367,8 @@ export const PagesEditorTab: React.FC<PagesEditorTabProps> = ({
               <button
                 type="button"
                 onClick={() => setPreviewDevice('desktop')}
-                className={`p-1.5 rounded cursor-pointer ${
-                  previewDevice === 'desktop' ? 'bg-[#1e1412] text-white' : 'text-[#6e6358]'
-                }`}
+                className={`p-1.5 rounded cursor-pointer ${previewDevice === 'desktop' ? 'bg-[#1e1412] text-white' : 'text-[#6e6358]'
+                  }`}
                 title="Desktop Preview"
               >
                 <Monitor className="w-3.5 h-3.5" />
@@ -2417,9 +4376,8 @@ export const PagesEditorTab: React.FC<PagesEditorTabProps> = ({
               <button
                 type="button"
                 onClick={() => setPreviewDevice('tablet')}
-                className={`p-1.5 rounded cursor-pointer ${
-                  previewDevice === 'tablet' ? 'bg-[#1e1412] text-white' : 'text-[#6e6358]'
-                }`}
+                className={`p-1.5 rounded cursor-pointer ${previewDevice === 'tablet' ? 'bg-[#1e1412] text-white' : 'text-[#6e6358]'
+                  }`}
                 title="Tablet Preview (768px)"
               >
                 <Tablet className="w-3.5 h-3.5" />
@@ -2427,9 +4385,8 @@ export const PagesEditorTab: React.FC<PagesEditorTabProps> = ({
               <button
                 type="button"
                 onClick={() => setPreviewDevice('mobile')}
-                className={`p-1.5 rounded cursor-pointer ${
-                  previewDevice === 'mobile' ? 'bg-[#1e1412] text-white' : 'text-[#6e6358]'
-                }`}
+                className={`p-1.5 rounded cursor-pointer ${previewDevice === 'mobile' ? 'bg-[#1e1412] text-white' : 'text-[#6e6358]'
+                  }`}
                 title="Mobile Preview (390px)"
               >
                 <Smartphone className="w-3.5 h-3.5" />
@@ -2454,8 +4411,8 @@ export const PagesEditorTab: React.FC<PagesEditorTabProps> = ({
                 previewDevice === 'mobile'
                   ? 'w-[390px] max-w-full my-3 rounded-xl overflow-hidden border border-[#d9cbb4] shadow-md min-h-[640px]'
                   : previewDevice === 'tablet'
-                  ? 'w-[768px] max-w-full my-3 rounded-lg overflow-hidden border border-[#d9cbb4] shadow-md min-h-[640px]'
-                  : 'w-full min-h-full'
+                    ? 'w-[768px] max-w-full my-3 rounded-lg overflow-hidden border border-[#d9cbb4] shadow-md min-h-[640px]'
+                    : 'w-full min-h-full'
               }
             >
               {renderInlinePreviewContent(previewDevice)}
@@ -2484,9 +4441,8 @@ export const PagesEditorTab: React.FC<PagesEditorTabProps> = ({
                   <button
                     type="button"
                     onClick={() => setPreviewDevice('desktop')}
-                    className={`p-1.5 rounded cursor-pointer ${
-                      previewDevice === 'desktop' ? 'bg-[#1e1412] text-white' : 'text-[#6e6358]'
-                    }`}
+                    className={`p-1.5 rounded cursor-pointer ${previewDevice === 'desktop' ? 'bg-[#1e1412] text-white' : 'text-[#6e6358]'
+                      }`}
                     title="Desktop Preview"
                   >
                     <Monitor className="w-3.5 h-3.5" />
@@ -2494,9 +4450,8 @@ export const PagesEditorTab: React.FC<PagesEditorTabProps> = ({
                   <button
                     type="button"
                     onClick={() => setPreviewDevice('tablet')}
-                    className={`p-1.5 rounded cursor-pointer ${
-                      previewDevice === 'tablet' ? 'bg-[#1e1412] text-white' : 'text-[#6e6358]'
-                    }`}
+                    className={`p-1.5 rounded cursor-pointer ${previewDevice === 'tablet' ? 'bg-[#1e1412] text-white' : 'text-[#6e6358]'
+                      }`}
                     title="Tablet Preview (768px)"
                   >
                     <Tablet className="w-3.5 h-3.5" />
@@ -2504,9 +4459,8 @@ export const PagesEditorTab: React.FC<PagesEditorTabProps> = ({
                   <button
                     type="button"
                     onClick={() => setPreviewDevice('mobile')}
-                    className={`p-1.5 rounded cursor-pointer ${
-                      previewDevice === 'mobile' ? 'bg-[#1e1412] text-white' : 'text-[#6e6358]'
-                    }`}
+                    className={`p-1.5 rounded cursor-pointer ${previewDevice === 'mobile' ? 'bg-[#1e1412] text-white' : 'text-[#6e6358]'
+                      }`}
                     title="Mobile Preview (390px)"
                   >
                     <Smartphone className="w-3.5 h-3.5" />
@@ -2541,8 +4495,8 @@ export const PagesEditorTab: React.FC<PagesEditorTabProps> = ({
                   previewDevice === 'mobile'
                     ? 'w-[390px] max-w-full my-4 rounded-xl overflow-hidden border border-[#d9cbb4] shadow-lg min-h-full'
                     : previewDevice === 'tablet'
-                    ? 'w-[768px] max-w-full my-4 rounded-lg overflow-hidden border border-[#d9cbb4] shadow-lg min-h-full'
-                    : 'w-full min-h-full'
+                      ? 'w-[768px] max-w-full my-4 rounded-lg overflow-hidden border border-[#d9cbb4] shadow-lg min-h-full'
+                      : 'w-full min-h-full'
                 }
               >
                 {renderInlinePreviewContent(previewDevice)}

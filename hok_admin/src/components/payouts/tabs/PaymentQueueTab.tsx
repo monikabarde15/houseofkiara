@@ -72,10 +72,7 @@ export default function PaymentQueueTab({
     [getTeamNamesFor],
   );
   const assignees = useMemo(
-    () =>
-      approverList.length > 0
-        ? approverList.map((a) => a.value)
-        : ["Soumya"],
+    () => approverList.map((a) => a.value),
     [approverList],
   );
 

@@ -52,8 +52,11 @@ const EditProfileModal = ({ isOpen, onClose, onSave, userData }) => {
     return Object.keys(newErrors).length === 0;
   };
 
+  const isPhoneLocked = Boolean(userData?.isPhoneLocked);
+
   const handleChange = (e) => {
     const { name, value } = e.target;
+    if (name === 'mobile' && isPhoneLocked) return;
     setFormData(prev => ({ ...prev, [name]: value }));
     // Clear error for this field when user starts typing
     if (errors[name]) {
@@ -152,8 +155,20 @@ const EditProfileModal = ({ isOpen, onClose, onSave, userData }) => {
                 name="mobile"
                 value={formData.mobile}
                 onChange={handleChange}
+                readOnly={isPhoneLocked}
+                disabled={isPhoneLocked}
+                style={
+                  isPhoneLocked
+                    ? { backgroundColor: '#f3efe9', color: '#6e6358', cursor: 'not-allowed' }
+                    : undefined
+                }
                 className="profile-edit-input"
               />
+              {isPhoneLocked && (
+                <span style={{ fontSize: '11px', color: '#8a7e72', marginTop: '4px', display: 'block' }}>
+                  Verified via OTP login — mobile number cannot be changed.
+                </span>
+              )}
               {errors.mobile && <span className="profile-edit-error">{errors.mobile}</span>}
             </div>
 

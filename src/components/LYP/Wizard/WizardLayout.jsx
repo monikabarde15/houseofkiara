@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import "../../../styles/LYP/wizard/wizardLayout.css";
+import useAuthStore from "../../../store/authStore";
 
 import Step1 from "./FormPanels/Step1";
 import Step2 from "./FormPanels/Step2";
@@ -32,6 +33,26 @@ const WizardLayout = ({ step, setStep, submitted, setSubmitted }) => {
 
   const [photos, setPhotos] = useState([]);
   const [direction, setDirection] = useState("forward"); // DIRECTION STATE
+  const authUser = useAuthStore((s) => s.user);
+
+  useEffect(() => {
+    if (!authUser) return;
+    const rawDigits = String(authUser.phone || authUser.mobile || "").replace(/\D/g, "");
+    const cleanPhone = rawDigits.length >= 10 ? rawDigits.slice(-10) : rawDigits;
+    const authEmail = String(authUser.email || "").trim();
+    const validEmail = authEmail && !authEmail.endsWith("@temp.com") ? authEmail : "";
+    const authName = String(authUser.name || "").trim();
+    const validName = authName && authName.toLowerCase() !== "user" ? authName : "";
+    const authCity = String(authUser.city || authUser.location || "").trim();
+
+    setFormData((prev) => ({
+      ...prev,
+      full_name: prev.full_name || validName,
+      email: prev.email || validEmail,
+      mobile: prev.mobile || cleanPhone,
+      city: prev.city || authCity,
+    }));
+  }, [authUser]);
 
   const steps = [
     { id: 1, label: "Your Details" },

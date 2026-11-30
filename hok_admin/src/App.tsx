@@ -99,19 +99,52 @@ export default function App() {
   }, []);
 
   const [adminSession, setAdminSession] = useState<any>(() => authApi.getSession());
+  const [checkingOpenTabs, setCheckingOpenTabs] = useState<boolean>(
+    () => !authApi.getSession()?.token,
+  );
   const [inviteMode, setInviteMode] = useState<boolean>(() => {
     if (typeof window === "undefined") return false;
     return Boolean(new URLSearchParams(window.location.search).get("invite"));
   });
 
+  useEffect(() => {
+    let active = true;
+    if (!authApi.getSession()?.token) {
+      authApi.requestSessionFromOpenTabs().then((synced) => {
+        if (!active) return;
+        if (synced?.token) {
+          setAdminSession(synced);
+        }
+        setCheckingOpenTabs(false);
+      });
+    } else {
+      setCheckingOpenTabs(false);
+    }
+
+    const cleanupSync = authApi.setupSessionTabSync({
+      onSync: (syncedSession) => {
+        setAdminSession(syncedSession);
+        setCheckingOpenTabs(false);
+      },
+      onLogout: () => {
+        setAdminSession(null);
+      },
+    });
+
+    return () => {
+      active = false;
+      cleanupSync();
+    };
+  }, []);
+
   const handleLogout = () => {
-    authApi.logoutAdmin();
+    authApi.logoutAdmin({ broadcast: true });
     setAdminSession(null);
     toast.success('Logged out successfully!');
   };
 
   const handleForceLogout = (reason?: string) => {
-    authApi.logoutAdmin();
+    authApi.clearSession({ broadcast: false });
     setAdminSession(null);
     toast.error(reason || 'Your session has ended. Please sign in again.');
   };
@@ -120,12 +153,14 @@ export default function App() {
     setAdminSession((prev: any) => {
       if (!prev) return prev;
       const next = { ...prev, admin: { ...prev.admin, ...updatedAdmin } };
-      try {
-        localStorage.setItem('hok_admin_session', JSON.stringify(next));
-      } catch {}
+      authApi.saveSession(next, { broadcast: true });
       return next;
     });
   };
+
+  if (checkingOpenTabs) {
+    return null;
+  }
 
   if (!adminSession || inviteMode) {
     return (

@@ -99,7 +99,7 @@ export default function OrderDetailView({
           );
           setReturnMethod(data.returnLogistics?.returnMethod || "");
           setReturnCourier(data.returnLogistics?.courierPartner || "");
-          setReceivedBy(data.conditionAssessment?.receivedBy || "Soumya");
+          setReceivedBy(data.conditionAssessment?.receivedBy || "");
           setReceivedDate(data.conditionAssessment?.receivedDate || "");
           setConditionGrade(data.conditionAssessment?.grade || "A");
           setConditionNotes(data.conditionAssessment?.notes || "");
@@ -159,7 +159,7 @@ export default function OrderDetailView({
 
   // Return Assessment
   const [receivedBy, setReceivedBy] = useState(
-    order?.conditionAssessment?.receivedBy || "Soumya",
+    order?.conditionAssessment?.receivedBy || "",
   );
   const receivedByOptions = getTeamNamesFor(
     { kind: "section", sectionId: "returns" },

@@ -30,6 +30,7 @@ interface ProductHeaderProps {
   // ✅ NAYE PROPS: Duplicate aur Archive ke liye
   onDuplicate?: () => void;
   onArchive?: () => void;
+  onDiscard?: () => void;
 
   onSave: () => void;
   onAdd: () => void;
@@ -62,11 +63,24 @@ export function ProductHeader({
   isSaving = false, // ✅ Default false rakho
   onDuplicate, // ✅ Naya prop
   onArchive, // ✅ Naya prop
+  onDiscard,
   onSave,
   onAdd,
   showAddButton = true,
 }: ProductHeaderProps) {
   if (isEditing || isAdding) {
+    const displayStatus = status || (isAdding ? "Draft" : "Live");
+    const statusBadgeClass =
+      displayStatus === "Live"
+        ? "bg-[#EEF8EE] text-[#4E8E58]"
+        : displayStatus === "Sold"
+          ? "bg-[#EEF4FB] text-[#3B669B]"
+          : displayStatus === "Archived"
+            ? "bg-[#FEF6E6] text-[#B88422]"
+            : displayStatus === "Discarded"
+              ? "bg-[#FDECEC] text-[#B91C1C]"
+              : "bg-[#F4F3F1] text-[#736B63]";
+
     return (
       <div className="space-y-5">
         {/* Product Header */}
@@ -135,8 +149,10 @@ export function ProductHeader({
           {/* Right */}
           <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 self-start shrink-0">
             {/* STATUS */}
-            <span className="inline-flex h-6 items-center rounded-md bg-[#EEF8EE] px-2.5 text-[11px] font-semibold text-[#4E8E58]">
-              {status || (isAdding ? "Draft" : "Live")}
+            <span
+              className={`inline-flex h-6 items-center rounded-md px-2.5 text-[11px] font-semibold ${statusBadgeClass}`}
+            >
+              {displayStatus}
             </span>
 
             {!isAdding && (
@@ -155,6 +171,14 @@ export function ProductHeader({
                   className={`inline-flex h-8 items-center rounded-md border border-[#F3D5CF] bg-white px-3.5 text-[12px] font-medium text-[#CC6E56] transition hover:bg-[#FFF8F6] ${isSaving ? "opacity-50 cursor-not-allowed" : ""}`}
                 >
                   Archive
+                </button>
+
+                <button
+                  onClick={onDiscard}
+                  disabled={isSaving || displayStatus === "Discarded"}
+                  className={`inline-flex h-8 items-center rounded-md border border-[#F3C6C6] bg-white px-3.5 text-[12px] font-medium text-[#B91C1C] transition hover:bg-[#FEF2F2] ${isSaving || displayStatus === "Discarded" ? "opacity-50 cursor-not-allowed" : ""}`}
+                >
+                  {displayStatus === "Discarded" ? "Discarded" : "Discard"}
                 </button>
               </>
             )}

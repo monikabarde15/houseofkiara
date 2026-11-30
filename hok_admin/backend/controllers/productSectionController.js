@@ -282,18 +282,31 @@ export const getProductPayoutHistory = async (req, res) => {
         .status(404)
         .json({ success: false, message: "Product not found" });
 
-    const targetProdId = String(p.productId || p._id || prodIdParam).trim();
+    const prodIds = Array.from(
+      new Set(
+        [p.productId, p._id ? String(p._id) : "", p.sku, prodIdParam]
+          .map((val) => String(val || "").trim())
+          .filter(Boolean),
+      ),
+    );
+    const prodName = String(p.name || "").trim();
 
-    let rows = await Payout.find({
-      $or: [
-        { productId: targetProdId },
-        { productId: String(targetProdId) },
-        { productName: p.name },
-        { piece: p.name },
-      ],
-    }).sort({ createdAt: -1 });
+    const orClauses = [];
+    if (prodIds.length > 0) {
+      orClauses.push({ productId: { $in: prodIds } });
+    }
+    if (prodName) {
+      orClauses.push({ productName: prodName }, { piece: prodName });
+    }
 
-    if (rows.length === 0) rows = await Payout.find({}).sort({ createdAt: -1 });
+    const rows =
+      orClauses.length > 0
+        ? await Payout.find({ $or: orClauses }).sort({ createdAt: -1 })
+        : [];
+
+    if (rows.length === 0) {
+      return res.json({ success: true, data: [] });
+    }
 
     const orders = await Order.find({});
 

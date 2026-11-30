@@ -199,8 +199,15 @@ export const sendOtp = async (req, res) => {
 // 4. Verify OTP
 export const verifyOtp = async (req, res) => {
   try {
-    const { phone, otp } = req.body;
-    const customer = await Customer.findOne({ phone });
+    const { phone, mobile, otp } = req.body;
+    const rawPhone = phone || mobile || "";
+    const pClean = String(rawPhone).replace(/\D/g, "").slice(-10);
+    const customer = await Customer.findOne({
+      $or: [
+        { phone: rawPhone },
+        ...(pClean.length === 10 ? [{ phone: new RegExp(pClean + "$") }] : []),
+      ],
+    });
     if (!customer || !customer.otp)
       return res
         .status(400)
@@ -215,6 +222,9 @@ export const verifyOtp = async (req, res) => {
       return res.status(400).json({ success: false, message: "Invalid OTP" });
 
     customer.otp = "";
+    customer.phoneVerified = true;
+    customer.phoneVerifiedAt = new Date().toISOString();
+    customer.loginMethod = "otp";
     await customer.save();
 
     res.json({
@@ -224,6 +234,10 @@ export const verifyOtp = async (req, res) => {
         customerId: customer.customerId,
         name: customer.name,
         email: customer.email,
+        phone: customer.phone || rawPhone,
+        mobile: customer.phone || rawPhone,
+        phoneVerified: true,
+        loginMethod: "otp",
         token: generateToken(customer._id),
       },
     });
@@ -339,16 +353,30 @@ export const logout = async (_req, res) => {
 // 7. Google Login & Signup
 export const googleLogin = async (req, res) => {
   try {
-    const { token, email: reqEmail, name: reqName, googleId: reqGoogleId, phone, mobile } = req.body;
+    const {
+      token,
+      credential,
+      accessToken,
+      email: reqEmail,
+      name: reqName,
+      googleId: reqGoogleId,
+      phone,
+      mobile,
+    } = req.body;
     const phoneVal = (phone || mobile || "").toString().trim();
     let resolvedEmail = reqEmail;
     let resolvedName = reqName;
     let resolvedGoogleId = reqGoogleId;
 
-    if (token && process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_ID !== "MOCK_CLIENT_ID") {
+    const idToken = token || credential;
+    if (
+      idToken &&
+      process.env.GOOGLE_CLIENT_ID &&
+      process.env.GOOGLE_CLIENT_ID !== "MOCK_CLIENT_ID"
+    ) {
       try {
         const ticket = await googleClient.verifyIdToken({
-          idToken: token,
+          idToken,
           audience: process.env.GOOGLE_CLIENT_ID,
         });
         const payload = ticket.getPayload();
@@ -357,6 +385,26 @@ export const googleLogin = async (req, res) => {
         resolvedGoogleId = payload.sub;
       } catch (err) {
         console.warn("Google token verification failed:", err.message);
+      }
+    }
+
+    // Server-side userinfo fallback/verification when client sends OAuth accessToken
+    // (critical for Edge InPrivate / browsers whose tracking protection blocks googleapis.com on client)
+    if (accessToken) {
+      try {
+        const userRes = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        });
+        if (userRes.ok) {
+          const profile = await userRes.json();
+          if (profile?.email) {
+            resolvedEmail = profile.email;
+            resolvedName = profile.name || resolvedName;
+            resolvedGoogleId = profile.sub || resolvedGoogleId;
+          }
+        }
+      } catch (err) {
+        console.warn("Google server-side userinfo fetch failed:", err.message);
       }
     }
 

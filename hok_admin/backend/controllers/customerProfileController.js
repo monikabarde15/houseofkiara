@@ -29,8 +29,6 @@ const sanitizeCustomer = (customer) => {
   delete obj.otp;
   delete obj.otpExpiresAt;
   delete obj.otpAttempts;
-  delete obj.phoneVerified;
-  delete obj.phoneVerifiedAt;
   delete obj.resetPasswordToken;
   delete obj.resetPasswordExpiresAt;
   return obj;
@@ -111,9 +109,15 @@ export const updateProfile = async (req, res) => {
       customer.email = normalizedEmail;
     }
 
-    // Check duplicate phone if changing phone
+    // Lock verified phone for customers logged in / verified via OTP
+    const isPhoneLocked = Boolean(
+      (customer.loginMethod === "otp" || customer.phoneVerified) &&
+        customer.phone,
+    );
+
+    // Check duplicate phone if changing phone (only when not OTP-locked)
     const rawPhone = value.phone || value.mobile;
-    if (rawPhone) {
+    if (!isPhoneLocked && rawPhone) {
       const normalizedPhone = normalizePhone(rawPhone);
       if (normalizedPhone && normalizedPhone !== customer.phone) {
         const existingPhone = await Customer.findOne({
@@ -983,6 +987,7 @@ export const getProfileDashboard = async (req, res) => {
       if (emailRegex) {
         subQueries.push({ email: emailRegex });
         subQueries.push({ listerEmail: emailRegex });
+        subQueries.push({ accountEmail: emailRegex });
       }
       if (phoneDigits && phoneDigits.length >= 10) {
         const phoneRegex = new RegExp(phoneDigits.slice(-10) + "$");
@@ -1320,6 +1325,7 @@ export const getProfileSubmissions = async (req, res) => {
     if (emailRegex) {
       subQueries.push({ email: emailRegex });
       subQueries.push({ listerEmail: emailRegex });
+      subQueries.push({ accountEmail: emailRegex });
     }
     if (phoneDigits && phoneDigits.length >= 10) {
       const phoneRegex = new RegExp(phoneDigits.slice(-10) + "$");

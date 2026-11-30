@@ -35,6 +35,7 @@ import {
   sanitizeLevelsForStorage,
   validateWhatsApp,
 } from "../services/teamPermissionsService.js";
+import { clearAllAdminSessionTokens } from "../services/adminSessionService.js";
 
 const scrypt = promisify(crypto.scrypt);
 const hashPassword = async (
@@ -281,7 +282,7 @@ export const inviteMember = async (req, res) => {
         admin.roleId = selectedRole.roleId;
         admin.personId = personId;
         admin.status = "Active";
-        admin.sessionToken = null;
+        clearAllAdminSessionTokens(admin);
         await admin.save();
       } else {
         admin = await Admin.create({
@@ -290,6 +291,7 @@ export const inviteMember = async (req, res) => {
           passwordHash: credentials.hash,
           passwordSalt: credentials.salt,
           sessionToken: null,
+          sessionTokens: [],
           roleId: selectedRole.roleId,
           personId,
           status: "Active",
@@ -895,7 +897,7 @@ export const pauseMember = async (req, res) => {
         await member.save().catch(() => {});
       }
       linkedAdm.status = "Suspended";
-      linkedAdm.sessionToken = null;
+      clearAllAdminSessionTokens(linkedAdm);
       await linkedAdm.save().catch(() => {});
     }
 
@@ -1063,7 +1065,7 @@ export const removeMember = async (req, res) => {
         await member.save().catch(() => {});
       }
       linkedAdm.status = "Left";
-      linkedAdm.sessionToken = null;
+      clearAllAdminSessionTokens(linkedAdm);
       await linkedAdm.save().catch(() => {});
     }
 
@@ -1229,7 +1231,7 @@ export const setMemberPassword = async (req, res) => {
       admin.personId = member.personId;
       admin.status = nextDbStatus;
       if (String(admin._id) !== String(req.admin?._id || "")) {
-        admin.sessionToken = null;
+        clearAllAdminSessionTokens(admin);
       }
       await admin.save();
     } else {
@@ -1239,6 +1241,7 @@ export const setMemberPassword = async (req, res) => {
         passwordHash: credentials.hash,
         passwordSalt: credentials.salt,
         sessionToken: null,
+        sessionTokens: [],
         roleId: member.roleId,
         personId: member.personId,
         status: nextDbStatus,

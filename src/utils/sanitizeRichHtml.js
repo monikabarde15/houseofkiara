@@ -53,6 +53,8 @@ const ALLOWED_TAGS = new Set([
   "abbr",
   "cite",
   "address",
+  "details",
+  "summary",
 ]);
 
 const CONVERT_TO_DIV_TAGS = new Set(["main", "nav", "footer"]);
@@ -72,6 +74,7 @@ const SVG_TAGS = new Set([
 ]);
 
 const SVG_ATTRS = new Set([
+  "class",
   "viewbox",
   "width",
   "height",
@@ -98,6 +101,17 @@ const SVG_ATTRS = new Set([
   "rx",
   "ry",
 ]);
+
+const SAFE_HOK_CLASS_TOKEN_RE = /^hok-fx-[a-z0-9-]+$/i;
+
+const sanitizeHokClassAttr = (rawClass) => {
+  if (!rawClass) return "";
+  const kept = String(rawClass)
+    .split(/\s+/)
+    .map((t) => t.trim())
+    .filter((t) => SAFE_HOK_CLASS_TOKEN_RE.test(t));
+  return Array.from(new Set(kept)).join(" ");
+};
 
 const VOID_TAGS = new Set(["br", "hr", "img", "col"]);
 const STRIP_COMPLETELY = new Set([
@@ -229,6 +243,11 @@ const SAFE_CSS_PROPS = new Set([
   "overflow-x",
   "overflow-y",
   "position",
+  "top",
+  "transform-origin",
+  "cursor",
+  "transition",
+  "will-change",
 ]);
 
 const SAFE_DISPLAY_VALUES = new Set([
@@ -411,6 +430,11 @@ const serializeSvgNode = (node, tag) => {
   Array.from(node.attributes || []).forEach((attr) => {
     const nameLower = String(attr.name || "").toLowerCase();
     if (!SVG_ATTRS.has(nameLower)) return;
+    if (nameLower === "class") {
+      const safeCls = sanitizeHokClassAttr(attr.value);
+      if (safeCls) attrs.push(`class="${escapeAttr(safeCls)}"`);
+      return;
+    }
     const val = String(attr.value || "").trim();
     if (!isSafeSvgAttrValue(val)) return;
     const emittedName = nameLower === "viewbox" ? "viewBox" : nameLower;
@@ -506,6 +530,10 @@ const serializeSafeNode = (node) => {
   }
 
   const attrs = [];
+  const safeClass = sanitizeHokClassAttr(node.getAttribute("class"));
+  if (safeClass) {
+    attrs.push(`class="${escapeAttr(safeClass)}"`);
+  }
 
   if (tag === "a") {
     const href = node.getAttribute("href");
@@ -536,6 +564,8 @@ const serializeSafeNode = (node) => {
     const rowspan = node.getAttribute("rowspan");
     if (colspan && /^\d+$/.test(colspan)) attrs.push(`colspan="${colspan}"`);
     if (rowspan && /^\d+$/.test(rowspan)) attrs.push(`rowspan="${rowspan}"`);
+  } else if (tag === "details") {
+    if (node.hasAttribute("open")) attrs.push("open");
   }
 
   const finalStyle = serializeStyleMap(mergedStyleMap);
@@ -597,6 +627,11 @@ const regexFallbackSanitize = (dirtyHtml) => {
         if (aName === "style") {
           const sm = serializeStyleMap(sanitizeStyleMap(aVal));
           if (sm) svgKept.push(`style="${escapeAttr(sm)}"`);
+          continue;
+        }
+        if (aName === "class") {
+          const safeCls = sanitizeHokClassAttr(aVal);
+          if (safeCls) svgKept.push(`class="${escapeAttr(safeCls)}"`);
           continue;
         }
         if (!SVG_ATTRS.has(aName) || !isSafeSvgAttrValue(aVal)) continue;
@@ -674,6 +709,10 @@ const regexFallbackSanitize = (dirtyHtml) => {
     }
 
     const kept = [];
+    const clsMatch = rawAttrs.match(/\bclass\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+    const safeCls = sanitizeHokClassAttr(clsMatch ? clsMatch[1] ?? clsMatch[2] : "");
+    if (safeCls) kept.push(`class="${escapeAttr(safeCls)}"`);
+
     if (tag === "a") {
       const hrefMatch = rawAttrs.match(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
       const hrefVal = hrefMatch ? hrefMatch[1] ?? hrefMatch[2] : "";
@@ -692,6 +731,8 @@ const regexFallbackSanitize = (dirtyHtml) => {
       const rowMatch = rawAttrs.match(/\browspan\s*=\s*['"]?(\d+)['"]?/i);
       if (colMatch) kept.push(`colspan="${colMatch[1]}"`);
       if (rowMatch) kept.push(`rowspan="${rowMatch[1]}"`);
+    } else if (tag === "details") {
+      if (/(?:^|\s)open(?:\s|=|$)/i.test(rawAttrs)) kept.push("open");
     }
 
     const finalStyle = serializeStyleMap(mergedMap);
@@ -702,6 +743,317 @@ const regexFallbackSanitize = (dirtyHtml) => {
   });
   return out;
 };
+
+const ADD_CLASS_TO_OPEN_TAG = (openTag, cls) => {
+  if (!openTag || !cls) return openTag;
+  if (/\bclass\s*=\s*"([^"]*)"/i.test(openTag)) {
+    return openTag.replace(/\bclass\s*=\s*"([^"]*)"/i, (_, existing) => {
+      const merged = sanitizeHokClassAttr(`${existing} ${cls}`);
+      return `class="${merged}"`;
+    });
+  }
+  return openTag.replace(/>$/, ` class="${cls}">`);
+};
+
+const ORBIT_SVG_NODE_SPECS = [
+  { key: "rent", href: "/main-page?section=rent", cx: 200, cy: 52, matchText: /\bRENT\b/i },
+  { key: "preloved", href: "/main-page?section=preloved", cx: 72, cy: 274, matchText: /\bPRE\b|\bLOVED\b/i },
+  { key: "list", href: "/list-your-piece", cx: 328, cy: 274, matchText: /\bLIST\b|\bSELL\b/i },
+];
+
+const upgradeOrbitSvgElement = (doc, svgEl) => {
+  const existingCls = sanitizeHokClassAttr(svgEl.getAttribute("class"));
+  if (existingCls.includes("hok-fx-orbit-svg") && svgEl.querySelector(".hok-fx-orbit-ring")) {
+    return;
+  }
+
+  const textAll = String(svgEl.textContent || "");
+  const viewBox = String(svgEl.getAttribute("viewBox") || svgEl.getAttribute("viewbox") || "");
+  if (!viewBox.includes("400") || !/of\s+kaira/i.test(textAll) || !/\brent\b/i.test(textAll)) {
+    return;
+  }
+
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  const allCircles = Array.from(svgEl.querySelectorAll("circle"));
+  const allTexts = Array.from(svgEl.querySelectorAll("text"));
+
+  const usedCircles = new Set();
+  const usedTexts = new Set();
+
+  const findNearestCircle = (tx, ty, maxDist = 14) =>
+    allCircles.find((c) => {
+      if (usedCircles.has(c)) return false;
+      const cx = parseFloat(c.getAttribute("cx") || "NaN");
+      const cy = parseFloat(c.getAttribute("cy") || "NaN");
+      const r = parseFloat(c.getAttribute("r") || "0");
+      return r >= 28 && r <= 60 && Math.hypot(cx - tx, cy - ty) <= maxDist;
+    });
+
+  const nodeBuckets = ORBIT_SVG_NODE_SPECS.map((spec) => {
+    const circle = findNearestCircle(spec.cx, spec.cy);
+    if (circle) usedCircles.add(circle);
+    const texts = allTexts.filter((t) => {
+      if (usedTexts.has(t)) return false;
+      const x = parseFloat(t.getAttribute("x") || "NaN");
+      const y = parseFloat(t.getAttribute("y") || "NaN");
+      if (Number.isFinite(x) && Number.isFinite(y) && Math.hypot(x - spec.cx, y - spec.cy) <= 36) {
+        return true;
+      }
+      return spec.matchText.test(String(t.textContent || ""));
+    });
+    texts.forEach((t) => usedTexts.add(t));
+    return { spec, circle, texts };
+  });
+
+  if (nodeBuckets.some((b) => !b.circle)) return;
+
+  const centerCircles = [];
+  const centerTexts = [];
+  let outerRingCircle = null;
+  let trackRingCircle = null;
+
+  allCircles.forEach((c) => {
+    if (usedCircles.has(c)) return;
+    const r = parseFloat(c.getAttribute("r") || "0");
+    if (r >= 170) {
+      outerRingCircle = c;
+    } else if (r >= 130 && r < 170) {
+      trackRingCircle = c;
+    } else {
+      centerCircles.push(c);
+    }
+  });
+
+  allTexts.forEach((t) => {
+    if (!usedTexts.has(t)) centerTexts.push(t);
+  });
+
+  while (svgEl.firstChild) svgEl.removeChild(svgEl.firstChild);
+
+  svgEl.setAttribute("class", sanitizeHokClassAttr(`${existingCls} hok-fx-orbit-svg`));
+
+  if (outerRingCircle) {
+    outerRingCircle.setAttribute("class", "hok-fx-orbit-outer");
+    svgEl.appendChild(outerRingCircle);
+  }
+  if (trackRingCircle) {
+    trackRingCircle.setAttribute("class", "hok-fx-orbit-track");
+    svgEl.appendChild(trackRingCircle);
+  }
+
+  const centerGroup = doc.createElementNS(SVG_NS, "g");
+  centerGroup.setAttribute("class", "hok-fx-orbit-center");
+  centerCircles.forEach((c) => centerGroup.appendChild(c));
+  centerTexts.forEach((t) => centerGroup.appendChild(t));
+  svgEl.appendChild(centerGroup);
+
+  const ringGroup = doc.createElementNS(SVG_NS, "g");
+  ringGroup.setAttribute("class", "hok-fx-orbit-ring");
+  ringGroup.setAttribute("style", "transform-origin: 200px 200px;");
+
+  nodeBuckets.forEach(({ spec, circle, texts }) => {
+    const linkEl = doc.createElementNS(SVG_NS, "a");
+    linkEl.setAttribute("href", spec.href);
+    linkEl.setAttribute("class", "hok-fx-orbit-link");
+
+    const innerGroup = doc.createElementNS(SVG_NS, "g");
+    innerGroup.setAttribute("class", "hok-fx-orbit-inner");
+    innerGroup.setAttribute("style", `transform-origin: ${spec.cx}px ${spec.cy}px;`);
+
+    const nodeGroup = doc.createElementNS(SVG_NS, "g");
+    nodeGroup.setAttribute("class", `hok-fx-orbit-node hok-fx-orbit-node-${spec.key}`);
+    nodeGroup.appendChild(circle);
+    texts.forEach((t) => nodeGroup.appendChild(t));
+
+    innerGroup.appendChild(nodeGroup);
+    linkEl.appendChild(innerGroup);
+    ringGroup.appendChild(linkEl);
+  });
+
+  svgEl.appendChild(ringGroup);
+};
+
+const addClassAttrDom = (el, ...tokens) => {
+  if (!el || !el.setAttribute) return;
+  const merged = sanitizeHokClassAttr(`${el.getAttribute("class") || ""} ${tokens.join(" ")}`);
+  if (merged) el.setAttribute("class", merged);
+};
+
+const fallbackEnhanceDynamicHtml = (html) => {
+  let out = html;
+  // Upgrade flat About Us orbit SVG in Node/non-DOM environments
+  if (!/hok-fx-orbit-svg/i.test(out) && /viewBox\s*=\s*["']0\s+0\s+400\s+400["']/i.test(out) && /\bRENT\b/.test(out)) {
+    out = out.replace(/<svg\b([^>]*)>/i, (m) => ADD_CLASS_TO_OPEN_TAG(m, "hok-fx-orbit-svg"));
+    out = out.replace(
+      /(<circle\b[^>]*\br\s*=\s*["']148["'][^>]*?)(\s*\/?>)/i,
+      (_, head, tail) => `${ADD_CLASS_TO_OPEN_TAG(`${head}>`, "hok-fx-orbit-track").slice(0, -1)}${tail}`,
+    );
+    out = out.replace(
+      /(<circle\b[^>]*\bcx\s*=\s*["']200["'][^>]*\bcy\s*=\s*["']52["'][^>]*\/?>[\s\S]*?<text\b[^>]*>RENT<\/text>)/i,
+      '<g class="hok-fx-orbit-ring" style="transform-origin: 200px 200px;"><a href="/main-page?section=rent" class="hok-fx-orbit-link"><g class="hok-fx-orbit-inner" style="transform-origin: 200px 52px;"><g class="hok-fx-orbit-node hok-fx-orbit-node-rent">$1</g></g></a>',
+    );
+    out = out.replace(
+      /(<circle\b[^>]*\bcx\s*=\s*["']72["'][^>]*\bcy\s*=\s*["']274["'][^>]*\/?>[\s\S]*?<text\b[^>]*>LOVED<\/text>)/i,
+      '<a href="/main-page?section=preloved" class="hok-fx-orbit-link"><g class="hok-fx-orbit-inner" style="transform-origin: 72px 274px;"><g class="hok-fx-orbit-node hok-fx-orbit-node-preloved">$1</g></g></a>',
+    );
+    out = out.replace(
+      /(<circle\b[^>]*\bcx\s*=\s*["']328["'][^>]*\bcy\s*=\s*["']274["'][^>]*\/?>[\s\S]*?<text\b[^>]*>(?:&amp;|&)\s*SELL<\/text>)/i,
+      '<a href="/list-your-piece" class="hok-fx-orbit-link"><g class="hok-fx-orbit-inner" style="transform-origin: 328px 274px;"><g class="hok-fx-orbit-node hok-fx-orbit-node-list">$1</g></g></a></g>',
+    );
+  }
+  out = out.replace(
+    /(<div\b[^>]*width\s*:\s*200px[^>]*border-radius\s*:\s*50%[^>]*>)/gi,
+    (m) => ADD_CLASS_TO_OPEN_TAG(m, "hok-fx-monogram-ring"),
+  );
+  out = out.replace(
+    /(<div\b[^>]*width\s*:\s*172px[^>]*border-radius\s*:\s*50%[^>]*>)/gi,
+    (m) => ADD_CLASS_TO_OPEN_TAG(m, "hok-fx-monogram-inner"),
+  );
+  out = out.replace(
+    /(<a\b[^>]*padding\s*:\s*(?:12px|14px|16px)[^>]*>)/gi,
+    (m) => ADD_CLASS_TO_OPEN_TAG(m, "hok-fx-btn"),
+  );
+  out = out.replace(
+    /(<a\b[^>]*border-radius\s*:\s*20px[^>]*>)/gi,
+    (m) => ADD_CLASS_TO_OPEN_TAG(m, "hok-fx-pill"),
+  );
+  return out;
+};
+
+export function enhanceDynamicRichHtml(rawHtml) {
+  const input = String(rawHtml || "");
+  if (!input.trim()) return "";
+
+  if (typeof DOMParser === "undefined") {
+    return fallbackEnhanceDynamicHtml(input);
+  }
+
+  try {
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(input, "text/html");
+    if (!doc?.body) return input;
+
+    // 1. Upgrade orbit SVGs & small decorative section SVGs
+    Array.from(doc.body.querySelectorAll("svg")).forEach((svgEl) => {
+      const vb = String(svgEl.getAttribute("viewBox") || svgEl.getAttribute("viewbox") || "");
+      const txt = String(svgEl.textContent || "");
+      if (vb.includes("400") && /of\s+kaira/i.test(txt) && /\brent\b/i.test(txt)) {
+        upgradeOrbitSvgElement(doc, svgEl);
+      } else {
+        const w = parseFloat(svgEl.getAttribute("width") || "0");
+        if (w > 0 && w <= 56) {
+          addClassAttrDom(svgEl, "hok-fx-philosophy-icon");
+        }
+      }
+    });
+
+    // 2. Founder monogram concentric rings & sticky portrait column
+    Array.from(doc.body.querySelectorAll("div")).forEach((divEl) => {
+      const styleStr = String(divEl.getAttribute("style") || "").toLowerCase();
+      if (!styleStr) return;
+
+      if (styleStr.includes("border-radius: 50%") || styleStr.includes("border-radius:50%")) {
+        const wMatch = styleStr.match(/\bwidth\s*:\s*(\d+)px/);
+        const widthPx = wMatch ? Number(wMatch[1]) : 0;
+        if (widthPx >= 185 && widthPx <= 230) {
+          addClassAttrDom(divEl, "hok-fx-monogram-ring");
+          const colParent = divEl.parentElement;
+          if (colParent) {
+            addClassAttrDom(colParent, "hok-fx-sticky-col");
+            if (colParent.parentElement) {
+              addClassAttrDom(colParent.parentElement, "hok-fx-founder-grid");
+            }
+          }
+        } else if (widthPx >= 150 && widthPx < 185) {
+          addClassAttrDom(divEl, "hok-fx-monogram-inner");
+          const letter = divEl.querySelector("span");
+          if (letter && String(letter.textContent || "").trim().length <= 2) {
+            addClassAttrDom(letter, "hok-fx-monogram-letter");
+          }
+        }
+      }
+
+      // Hero dark banner container
+      if (
+        styleStr.includes("min-height:") &&
+        (styleStr.includes("#241d17") || styleStr.includes("#211b15") || styleStr.includes("linear-gradient"))
+      ) {
+        addClassAttrDom(divEl, "hok-fx-hero");
+      }
+
+      // Hero eyebrow pill badge ("Coming Soon")
+      if (
+        styleStr.includes("letter-spacing: 0.28em") &&
+        styleStr.includes("border:") &&
+        String(divEl.textContent || "").trim().length <= 40
+      ) {
+        addClassAttrDom(divEl, "hok-fx-hero-badge");
+      }
+
+      // Philosophy dark cards & light pillar/roman/step cards inside grids
+      const parentStyle = String(divEl.parentElement?.getAttribute("style") || "").toLowerCase();
+      if (parentStyle.includes("grid")) {
+        if (
+          styleStr.includes("border-top:") ||
+          styleStr.includes("box-shadow:") ||
+          (styleStr.includes("border:") && styleStr.includes("padding:"))
+        ) {
+          addClassAttrDom(divEl, "hok-fx-card");
+        } else if (
+          styleStr.includes("background-color: #1a1612") &&
+          styleStr.includes("padding:")
+        ) {
+          addClassAttrDom(divEl, "hok-fx-dark-card");
+        }
+      }
+    });
+
+    // 3. Dot accent pulse inside Three Pillars cards
+    Array.from(doc.body.querySelectorAll("span")).forEach((spanEl) => {
+      const styleStr = String(spanEl.getAttribute("style") || "").toLowerCase();
+      if (
+        styleStr.includes("border-radius: 50%") &&
+        (styleStr.includes("width: 9px") || styleStr.includes("width: 8px") || styleStr.includes("width: 10px"))
+      ) {
+        addClassAttrDom(spanEl, "hok-fx-dot-pulse");
+      }
+    });
+
+    // 4. Links -> buttons, pills, scroll cues, and editorial arrow links
+    Array.from(doc.body.querySelectorAll("a[href]")).forEach((aEl) => {
+      const styleStr = String(aEl.getAttribute("style") || "").toLowerCase();
+      const href = String(aEl.getAttribute("href") || "");
+      const txt = String(aEl.textContent || "").trim();
+
+      if (href.startsWith("#") && (/scroll/i.test(txt) || txt.includes("↓"))) {
+        addClassAttrDom(aEl, "hok-fx-scroll-cue");
+        return;
+      }
+
+      if (styleStr.includes("border-radius: 20px") || styleStr.includes("border-radius:20px") || styleStr.includes("border-radius: 999")) {
+        addClassAttrDom(aEl, "hok-fx-pill");
+        return;
+      }
+
+      if (
+        styleStr.includes("inline-block") &&
+        /padding\s*:\s*(?:1\d|2\d)px/.test(styleStr)
+      ) {
+        const isOutline = styleStr.includes("background-color: transparent");
+        addClassAttrDom(aEl, "hok-fx-btn", isOutline ? "hok-fx-btn-outline" : "hok-fx-btn-solid");
+        return;
+      }
+
+      if (/→$/.test(txt)) {
+        addClassAttrDom(aEl, "hok-fx-arrow-link");
+      }
+    });
+
+    return doc.body.innerHTML;
+  } catch {
+    return input;
+  }
+}
 
 export function sanitizeRichHtml(dirtyHtml) {
   const input = String(dirtyHtml || "");

@@ -726,7 +726,7 @@ export const createEnquiry = async (req, res) => {
     const cleanPhone = String(body.customerPhone || body.phone || "").trim();
     const cleanCity = String(body.customerCity || body.city || "").trim();
     const channel = body.channel || body.source || "WhatsApp";
-    const assignedTo = body.assignedTo || "Soumya";
+    const assignedTo = body.assignedTo || "Unassigned";
     const whatSheAsked = String(body.whatSheAsked || body.note || "").trim();
     const interestedIn = body.interestedIn || "Rent";
 

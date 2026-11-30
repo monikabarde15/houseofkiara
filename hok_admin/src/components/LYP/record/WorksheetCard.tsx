@@ -1,6 +1,6 @@
 // src/components/LYP/record/WorksheetCard.tsx
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Submission,
   Assessment,
@@ -14,17 +14,20 @@ import { StorefrontPreview } from "./StorefrontPreview";
 import { inr } from "../utils/formatter";
 import { GRADES, MODES } from "../utils/constants";
 import { submissionService } from "../services/submissionService";
+import { getNextSku } from "../../../services/productApi";
 import toast from "react-hot-toast";
 import "./styles/WorksheetCard.css";
 
 interface WorksheetCardProps {
   submission: Submission;
   onUpdate: () => void;
+  onLocalChange?: (assessment: Assessment) => void;
 }
 
 export const WorksheetCard: React.FC<WorksheetCardProps> = ({
   submission,
-  onUpdate,
+  onUpdate: _onUpdate,
+  onLocalChange,
 }) => {
   const getDefaultAssessment = (): Assessment => {
     const existing = submission.assessment;
@@ -37,48 +40,31 @@ export const WorksheetCard: React.FC<WorksheetCardProps> = ({
       return isNaN(parsed) ? 0 : parsed;
     };
 
-    const askRent = parseCurrency(
-      (submission as any).askRent || submission.expectation?.rent,
-    );
-    const askSell = parseCurrency(
-      (submission as any).askSell || submission.expectation?.sell,
-    );
     const originalPrice = parseCurrency(submission.originalPrice);
 
     const retailPrice =
       existing && existing.retailPrice > 0
         ? existing.retailPrice
-        : originalPrice || 110000;
-    const resalePrice =
-      existing && existing.resalePrice > 0
-        ? existing.resalePrice
-        : askSell > 0
-          ? askSell
-          : Math.round(retailPrice * 0.45);
-
-    const defaultRent =
-      Math.round((retailPrice * 0.11) / 500) * 500 ||
-      (resalePrice ? Math.round((resalePrice * 0.25) / 500) * 500 : 12000);
+        : originalPrice || 0;
+    const minDays =
+      existing && existing.minDays > 0 ? existing.minDays : 4;
     const priceStd =
-      existing && existing.priceStd > 0
-        ? existing.priceStd
-        : askRent > 0
-          ? askRent
-          : defaultRent;
+      existing && existing.priceStd > 0 ? existing.priceStd : 0;
+    const perDay =
+      existing && existing.perDay > 0 ? existing.perDay : 0;
+    const priceExt =
+      existing && existing.priceExt > 0 ? existing.priceExt : 0;
+    const deposit =
+      existing && existing.deposit > 0 ? existing.deposit : 0;
+    const resalePrice =
+      existing && existing.resalePrice > 0 ? existing.resalePrice : 0;
+    const minOffer =
+      existing && existing.minOffer > 0 ? existing.minOffer : 0;
 
-    const designerStr = submission.designer || "SG";
-    const initials =
-      designerStr
-        .split(" ")
-        .map((w: string) => w[0])
-        .join("")
-        .substring(0, 3)
-        .toUpperCase() || "HOK";
     const defaultSku =
-      existing?.sku ||
-      submission.sku ||
-      (submission as any)?.productId ||
-      `HOK-${initials}-001`;
+      submission.decision?.what === "Approved"
+        ? (submission as any).sku || existing?.sku || ""
+        : "";
 
     const subMode: Mode =
       submission.intent === "Sell it"
@@ -98,46 +84,127 @@ export const WorksheetCard: React.FC<WorksheetCardProps> = ({
         "Custom / Free Size",
       measurements: existing?.measurements || null,
       priceStd,
-      priceExt:
-        existing && existing.priceExt > 0
-          ? existing.priceExt
-          : Math.round(priceStd * 1.5),
-      perDay:
-        existing && existing.perDay > 0
-          ? existing.perDay
-          : Math.round(priceStd / 4),
-      minDays: existing?.minDays || 4,
-      deposit:
-        existing && existing.deposit > 0
-          ? existing.deposit
-          : Math.round(retailPrice * 0.2 || priceStd * 1.5),
+      priceExt,
+      perDay,
+      minDays,
+      deposit,
       resalePrice,
-      minOffer:
-        existing && existing.minOffer > 0
-          ? existing.minOffer
-          : Math.round(resalePrice * 0.8),
+      minOffer,
       retailPrice,
       retailVerifiedVia: existing?.retailVerifiedVia || "Retail listing",
-      payoutPctRental: existing?.payoutPctRental || 40,
-      payoutPctResale: existing?.payoutPctResale || 75,
+      payoutPctRental:
+        existing?.payoutPctRental !== undefined ? existing.payoutPctRental : 40,
+      payoutPctResale:
+        existing?.payoutPctResale !== undefined ? existing.payoutPctResale : 75,
     };
   };
 
+  const isApproved = submission.decision?.what === "Approved";
   const [assessment, setAssessment] = useState<Assessment>(
     getDefaultAssessment(),
   );
+  const [previewNextSku, setPreviewNextSku] = useState<string>("");
+  const saveTimerRef = useRef<number | null>(null);
+  const pendingSaveRef = useRef<{ subid: string; payload: Assessment } | null>(
+    null,
+  );
+  const lastSubidRef = useRef<string>(submission.subid);
 
-  const handleAssessmentChange = async (updates: Partial<Assessment>) => {
-    const updated = { ...assessment, ...updates };
-    setAssessment(updated);
-    try {
-      await submissionService.updateSubmission(submission.subid, {
-        assessment: updated,
-      });
-      onUpdate();
-    } catch (err: any) {
-      toast.error("Failed to update assessment pricing");
+  useEffect(() => {
+    if (lastSubidRef.current !== submission.subid) {
+      if (saveTimerRef.current) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      if (pendingSaveRef.current) {
+        const pending = pendingSaveRef.current;
+        pendingSaveRef.current = null;
+        submissionService
+          .updateSubmission(pending.subid, { assessment: pending.payload })
+          .catch(() => {});
+      }
+      lastSubidRef.current = submission.subid;
+      const nextInitial = getDefaultAssessment();
+      setAssessment(nextInitial);
+      if (
+        !submission.assessment ||
+        submission.assessment.retailPrice === undefined ||
+        submission.assessment.minDays === undefined
+      ) {
+        onLocalChange?.(nextInitial);
+      }
     }
+  }, [submission.subid]);
+
+  useEffect(() => {
+    if (
+      !submission.assessment ||
+      submission.assessment.retailPrice === undefined ||
+      submission.assessment.minDays === undefined
+    ) {
+      onLocalChange?.(assessment);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (saveTimerRef.current) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      if (pendingSaveRef.current) {
+        const pending = pendingSaveRef.current;
+        pendingSaveRef.current = null;
+        submissionService
+          .updateSubmission(pending.subid, { assessment: pending.payload })
+          .catch(() => {});
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (isApproved) return;
+    let cancelled = false;
+    getNextSku()
+      .then((sku) => {
+        if (!cancelled && sku) setPreviewNextSku(sku);
+      })
+      .catch(() => {
+        // Ignore preview fetch failure
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isApproved, submission.subid]);
+
+  const handleAssessmentChange = (updates: Partial<Assessment>) => {
+    const updated = { ...assessment, ...updates };
+    const payload: Assessment = {
+      ...updated,
+      sku: isApproved ? updated.sku : "",
+    };
+    setAssessment(payload);
+    onLocalChange?.(payload);
+
+    const targetSubid = submission.subid;
+    pendingSaveRef.current = { subid: targetSubid, payload };
+    if (saveTimerRef.current) {
+      window.clearTimeout(saveTimerRef.current);
+    }
+    saveTimerRef.current = window.setTimeout(async () => {
+      saveTimerRef.current = null;
+      const toSave = pendingSaveRef.current;
+      if (!toSave || toSave.subid !== targetSubid) return;
+      pendingSaveRef.current = null;
+      try {
+        await submissionService.updateSubmission(targetSubid, {
+          assessment: toSave.payload,
+        });
+      } catch (err: any) {
+        toast.error("Failed to update assessment pricing");
+      }
+    }, 650);
   };
 
   const isCustomSize = assessment.sizeLabel === "Custom / Free Size";
@@ -164,6 +231,7 @@ export const WorksheetCard: React.FC<WorksheetCardProps> = ({
         <WorksheetGrid
           assessment={assessment}
           submission={submission}
+          previewSku={previewNextSku}
           onChange={handleAssessmentChange}
         />
 
@@ -186,57 +254,91 @@ export const WorksheetCard: React.FC<WorksheetCardProps> = ({
         )}
 
         {/* Meaning Line */}
-        <div className="worksheet-meaning">
-          {hasRental && (
-            <div className="meaning-line">
-              {hasRentalPrice ? (
-                <>
-                  Per standard rental: lister earns{" "}
-                  <strong>
-                    {inr(
-                      assessment.priceStd * (assessment.payoutPctRental / 100),
-                    )}
-                  </strong>{" "}
-                  · HOK <strong>{inr(assessment.priceStd * (60 / 100))}</strong>{" "}
-                  · customer pays <strong>{inr(assessment.priceStd)}</strong> +
-                  18% GST · deposit <strong>{inr(assessment.deposit)}</strong>{" "}
-                  on WhatsApp/UPI
-                </>
-              ) : (
-                <span className="meaning-line-empty">
-                  No rental pricing yet — you can still approve; the Draft holds
-                  publish until pricing is done.
-                </span>
-              )}
-            </div>
-          )}
+        {(() => {
+          const stdDays = Math.max(1, Number(assessment.minDays) || 4);
+          const rentalListerPct = Math.min(
+            100,
+            Math.max(0, Number(assessment.payoutPctRental ?? 40)),
+          );
+          const rentalHokPct = Math.max(0, 100 - rentalListerPct);
+          const rentalListerAmt = Math.round(
+            assessment.priceStd * (rentalListerPct / 100),
+          );
+          const rentalHokAmt = Math.max(
+            0,
+            assessment.priceStd - rentalListerAmt,
+          );
+          const rentalGst = Math.round(assessment.priceStd * 0.18);
 
-          {hasPreloved && (
-            <div className="meaning-line">
-              {hasPrelovedPrice ? (
-                <>
-                  On the preloved sale: lister earns{" "}
-                  <strong>
-                    {inr(
-                      assessment.resalePrice *
-                        (assessment.payoutPctResale / 100),
-                    )}
-                  </strong>{" "}
-                  · HOK{" "}
-                  <strong>{inr(assessment.resalePrice * (25 / 100))}</strong> ·
-                  customer pays <strong>{inr(assessment.resalePrice)}</strong> +
-                  5% GST
-                  {assessment.minOffer > 0 &&
-                    ` · offers floor ${inr(assessment.minOffer)}`}
-                </>
-              ) : (
-                <span className="meaning-line-empty">
-                  No preloved price yet — set it before publish.
-                </span>
+          const resaleListerPct = Math.min(
+            100,
+            Math.max(0, Number(assessment.payoutPctResale ?? 75)),
+          );
+          const resaleHokPct = Math.max(0, 100 - resaleListerPct);
+          const resaleListerAmt = Math.round(
+            assessment.resalePrice * (resaleListerPct / 100),
+          );
+          const resaleHokAmt = Math.max(
+            0,
+            assessment.resalePrice - resaleListerAmt,
+          );
+          const resaleGst = Math.round(assessment.resalePrice * 0.05);
+
+          return (
+            <div className="worksheet-meaning">
+              {hasRental && (
+                <div className="meaning-line">
+                  {hasRentalPrice ? (
+                    <>
+                      Per standard rental ({stdDays}d): lister earns{" "}
+                      <strong>{inr(rentalListerAmt)}</strong> ({rentalListerPct}
+                      %) · HOK <strong>{inr(rentalHokAmt)}</strong> (
+                      {rentalHokPct}%) · customer pays{" "}
+                      <strong>{inr(assessment.priceStd)}</strong> + 18% GST (
+                      <strong>{inr(assessment.priceStd + rentalGst)}</strong>{" "}
+                      total) · deposit{" "}
+                      <strong>
+                        {assessment.deposit > 0
+                          ? inr(assessment.deposit)
+                          : "not set"}
+                      </strong>
+                      {assessment.deposit > 0 ? " on WhatsApp/UPI" : ""}
+                    </>
+                  ) : (
+                    <span className="meaning-line-empty">
+                      No rental pricing yet — enter Per Extra Day or Rental
+                      Standard ({stdDays} days); the Draft holds publish until
+                      pricing is set.
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {hasPreloved && (
+                <div className="meaning-line">
+                  {hasPrelovedPrice ? (
+                    <>
+                      On preloved sale: lister earns{" "}
+                      <strong>{inr(resaleListerAmt)}</strong> ({resaleListerPct}
+                      %) · HOK <strong>{inr(resaleHokAmt)}</strong> (
+                      {resaleHokPct}%) · customer pays{" "}
+                      <strong>{inr(assessment.resalePrice)}</strong> + 5% GST (
+                      <strong>{inr(assessment.resalePrice + resaleGst)}</strong>{" "}
+                      total)
+                      {assessment.minOffer > 0 &&
+                        ` · offers floor ${inr(assessment.minOffer)}`}
+                    </>
+                  ) : (
+                    <span className="meaning-line-empty">
+                      No preloved price yet — enter Preloved Listed Price before
+                      publishing.
+                    </span>
+                  )}
+                </div>
               )}
             </div>
-          )}
-        </div>
+          );
+        })()}
       </div>
     </div>
   );

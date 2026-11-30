@@ -14,8 +14,8 @@ export const VerdictBlock: React.FC<VerdictBlockProps> = ({ submission }) => {
   if (!decision) return null;
 
   const renderApproved = () => {
-    const sku = submission.assessment?.sku || (submission as any).sku || "—";
-    const productStatus = "Draft - pricing pending"; // Would check product status
+    const sku = (submission as any).sku || submission.assessment?.sku || "—";
+    const productStatus = "Draft";
 
     return (
       <div className="verdict-strip verdict-sage">

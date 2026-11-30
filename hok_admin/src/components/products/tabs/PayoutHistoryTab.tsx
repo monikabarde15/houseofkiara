@@ -154,7 +154,8 @@ export function PayoutHistoryTab({
     return (
       <div className="bg-white p-5 rounded-lg border border-stone-200/80 shadow-sm">
         <p className="text-stone-400 text-center py-8 text-xs">
-          No payout records found.
+          No payout records yet &mdash; payouts appear after this piece&rsquo;s
+          first booked order.
         </p>
       </div>
     );
