@@ -7,6 +7,10 @@ import {
   Layers,
 } from "lucide-react";
 import { Order, Product } from "../types";
+import {
+  allocateOrderItems,
+  isCancelledOrder,
+} from "../utils/orderRevenueAttribution";
 
 interface ReportsViewProps {
   orders: Order[];
@@ -49,11 +53,11 @@ export default function ReportsView({
     };
   }, []);
 
-  // Filter orders based on timeRange if dates exist
+  // Filter orders based on timeRange if dates exist (excluding cancelled/rejected)
   const safeOrders = useMemo(() => {
     const now = new Date();
-    return (orders || []).filter((o) => {
-      if (!o) return false;
+    return (orders || []).filter((o: any) => {
+      if (!o || isCancelledOrder(o)) return false;
       const orderDate = new Date(o.createdAt || o.date || now);
       if (isNaN(orderDate.getTime())) return true;
       const diffDays =
@@ -65,30 +69,19 @@ export default function ReportsView({
     });
   }, [orders, timeRange]);
 
-  // Analytical Calculations from live database orders
+  // Analytical Calculations from live database orders (per-item allocation)
   let rentalRevenue = 0;
   let prelovedRevenue = 0;
 
   safeOrders.forEach((o) => {
     if (!o) return;
-    if (o.items && o.items.length > 0) {
-      o.items.forEach((item) => {
-        const itemAmount = Number(item.amount) || 0;
-        if (item.mode === "Preloved" || item.mode === "Buy") {
-          prelovedRevenue += itemAmount;
-        } else {
-          rentalRevenue += itemAmount;
-        }
-      });
-    } else {
-      const orderAmount =
-        Number(o.amount) || Number((o as any).orderValue) || 0;
-      if (o.mode === "Preloved" || o.mode === "Buy") {
-        prelovedRevenue += orderAmount;
+    allocateOrderItems(o, products).forEach((item) => {
+      if (item.isRental) {
+        rentalRevenue += item.amount;
       } else {
-        rentalRevenue += orderAmount;
+        prelovedRevenue += item.amount;
       }
-    }
+    });
   });
 
   const totalTaxCollected = Math.round(
@@ -171,35 +164,23 @@ export default function ReportsView({
     }
 
     safeOrders.forEach((o) => {
-      const firstIt = Array.isArray(o.items) && o.items[0] ? (o.items[0] as any) : null;
-      const oProdId = (o as any)?.productId || firstIt?.productId;
-      const oProdName = (o.productName || firstIt?.productName || "").toLowerCase().trim();
-      const matchedProd = (products || []).find(
-        (p) =>
-          (oProdId && (p.id === oProdId || (p as any).productId === oProdId)) ||
-          (oProdName && (p.name || "").toLowerCase().trim() === oProdName),
-      );
-
-      const rawName = String(
-        matchedProd?.designer ||
-          (o as any)?.designer ||
-          (o as any)?.designerName ||
-          (o as any)?.brand ||
-          firstIt?.designer ||
-          "Independent",
-      ).trim();
-      const canonicalName = canonicalByLower[rawName.toLowerCase()];
-      if (!canonicalName) {
-        return;
-      }
-      const designerName = canonicalName;
-      if (!designerMap[designerName]) {
-        designerMap[designerName] = { count: 0, sales: 0 };
-      }
-      const amt = Number(o.amount) || 0;
-      designerMap[designerName].count += 1;
-      designerMap[designerName].sales += amt;
-      totalSales += amt;
+      const seenDesignersInOrder = new Set<string>();
+      allocateOrderItems(o, products).forEach((item) => {
+        const rawName = String(item.designer || "Independent").trim();
+        const canonicalName = canonicalByLower[rawName.toLowerCase()];
+        if (!canonicalName) {
+          return;
+        }
+        if (!designerMap[canonicalName]) {
+          designerMap[canonicalName] = { count: 0, sales: 0 };
+        }
+        if (!seenDesignersInOrder.has(canonicalName)) {
+          seenDesignersInOrder.add(canonicalName);
+          designerMap[canonicalName].count += 1;
+        }
+        designerMap[canonicalName].sales += item.amount;
+        totalSales += item.amount;
+      });
     });
 
     return Object.entries(designerMap)

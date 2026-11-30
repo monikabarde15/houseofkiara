@@ -424,6 +424,14 @@ export default function OffersView({
     return Array.from(merged.values());
   }, [products, liveProducts]);
 
+  const liveCatalogProducts = useMemo(
+    () =>
+      catalogProducts.filter(
+        (p: any) => String(p?.status || "").trim().toLowerCase() === "live",
+      ),
+    [catalogProducts],
+  );
+
   const matchCatalogProduct = (ref: {
     productId?: string;
     productName?: string;
@@ -990,7 +998,7 @@ export default function OffersView({
             setForm={setForm}
             selectedFormPieces={selectedFormPieces}
             totalSelectedProductPrice={totalSelectedProductPrice}
-            products={catalogProducts}
+            products={liveCatalogProducts}
             customers={customers}
             listers={listers}
             currentAdminName={currentAdminName}
@@ -1217,7 +1225,7 @@ export default function OffersView({
           <OfferDetail
             offer={selectedOffer}
             pieces={resolveOfferPieces(selectedOffer)}
-            products={catalogProducts}
+            products={liveCatalogProducts}
             notes={notes}
             note={note}
             setNote={setNote}

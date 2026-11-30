@@ -187,7 +187,7 @@ export const verifyRazorpayPayment = async (req, res) => {
 
     const grandTotal = parseAmount(orderData.grandTotal || orderData.amount || 0);
 
-    // Order IDs are issued by the server (HOK-REN-26-0001). Ignore old client-made ids.
+    // Order IDs are issued by the server (HOK-ORD-001). Ignore old client-made ids.
     const orderId = ORDER_ID_REGEX.test(String(orderData.orderId || ""))
       ? orderData.orderId
       : await nextOrderId(

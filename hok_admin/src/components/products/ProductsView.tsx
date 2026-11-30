@@ -997,7 +997,6 @@ export default function ProductsView({
           setIncludes: formData.setIncludes || "",
           origin: formData.origin || "",
           weight: formData.weight || "",
-          sizes: formData.sizes || [],
           listingModes: formData.listingModes || [],
           condition: formData.condition || "",
           availability: "Available Now",
@@ -1105,10 +1104,6 @@ export default function ProductsView({
             formData.embellishments !== undefined
               ? formData.embellishments
               : state.editingProduct.embellishments,
-          sizes:
-            formData.sizes !== undefined
-              ? formData.sizes
-              : state.editingProduct.sizes,
           listingModes:
             formData.listingModes !== undefined
               ? formData.listingModes

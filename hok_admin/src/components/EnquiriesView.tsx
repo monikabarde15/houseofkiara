@@ -602,9 +602,16 @@ export default function EnquiriesView({
     return merged;
   }, [dbProducts, products, liveOrders]);
 
-  // Keep all listed catalogue products searchable; sort mode-matching pieces first so nothing is ever hidden
+  const liveSelectableProducts = useMemo(() => {
+    const source = dbProducts.length > 0 ? dbProducts : products;
+    return (source || []).filter(
+      (p: any) => String(p?.status || "").trim().toLowerCase() === "live",
+    );
+  }, [dbProducts, products]);
+
+  // Keep only Live catalogue products searchable in form dropdowns; sort mode-matching pieces first
   const formListedProducts = useMemo(() => {
-    if (formInterest === "General") return listedProducts;
+    if (formInterest === "General") return liveSelectableProducts;
     const isMatch = (p: any): boolean => {
       const modes: string[] = Array.isArray(p.listingModes)
         ? p.listingModes.map((m: any) => String(m).toUpperCase())
@@ -621,10 +628,10 @@ export default function EnquiriesView({
       }
       return true;
     };
-    const primary = listedProducts.filter(isMatch);
-    const others = listedProducts.filter((p: any) => !isMatch(p));
+    const primary = liveSelectableProducts.filter(isMatch);
+    const others = liveSelectableProducts.filter((p: any) => !isMatch(p));
     return [...primary, ...others];
-  }, [listedProducts, formInterest]);
+  }, [liveSelectableProducts, formInterest]);
 
   const liveCustomers = useMemo(
     () => (dbCustomers.length > 0 ? dbCustomers : customers),
@@ -3153,7 +3160,7 @@ export default function EnquiriesView({
                       ? "Add a piece she asked about or you suggested (free or booked on her dates shown)..."
                       : "Add a piece she asked about or you suggested..."
                   }
-                  options={listedProducts
+                  options={liveSelectableProducts
                     .filter(
                       (prod: any) =>
                         !selectedEnquiry.pieces.some(

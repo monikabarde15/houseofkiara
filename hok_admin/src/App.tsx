@@ -1089,6 +1089,8 @@ function AdminWorkspace({
         <DesignersView
           products={products}
           orders={orders}
+          offers={offers}
+          enquiries={enquiries}
           onEditingChange={setIsSectionEditing}
           setView={setView}
         />

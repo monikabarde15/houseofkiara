@@ -276,8 +276,12 @@ const PerformancePiecesTab: React.FC<PerformancePiecesTabProps> = ({
               <div className="perf-row">
                 <span className="perf-row-label">DEPOSITS</span>
                 <span className="perf-row-value">
-                  {formatINR(activePricing.depositMin)} –{" "}
-                  {formatINR(activePricing.depositMax)}
+                  {activePricing.depositMin === 0 &&
+                  activePricing.depositMax === 0
+                    ? "—"
+                    : activePricing.depositMin === activePricing.depositMax
+                      ? formatINR(activePricing.depositMin)
+                      : `${formatINR(activePricing.depositMin)} – ${formatINR(activePricing.depositMax)}`}
                 </span>
               </div>
               <div className="perf-row">
@@ -289,10 +293,16 @@ const PerformancePiecesTab: React.FC<PerformancePiecesTabProps> = ({
               <div className="perf-row perf-row-last">
                 <span className="perf-row-label">RATING</span>
                 <span className="perf-row-value">
-                  {activePricing.rating}★{" "}
-                  <span className="perf-row-subvalue">
-                    {activePricing.reviewCount} reviews
-                  </span>
+                  {activePricing.reviewCount === 0 && activePricing.rating === 0 ? (
+                    <span className="perf-row-subvalue">No reviews yet</span>
+                  ) : (
+                    <>
+                      {activePricing.rating}★{" "}
+                      <span className="perf-row-subvalue">
+                        {activePricing.reviewCount} reviews
+                      </span>
+                    </>
+                  )}
                 </span>
               </div>
             </>
@@ -352,18 +362,24 @@ const PerformancePiecesTab: React.FC<PerformancePiecesTabProps> = ({
               <div className="perf-row">
                 <span className="perf-row-label">TOP CUSTOMER</span>
                 <span className="perf-row-value">
-                  <button
-                    className="link-inline"
-                    onClick={() =>
-                      onOpenCustomer?.(activeCustomer.topCustomerName)
-                    }
-                  >
-                    {activeCustomer.topCustomerName}
-                  </button>{" "}
-                  <span className="perf-row-subvalue">
-                    {activeCustomer.topCustomerOrders} order
-                    {activeCustomer.topCustomerOrders === 1 ? "" : "s"}
-                  </span>
+                  {activeCustomer.topCustomerOrders > 0 ? (
+                    <>
+                      <button
+                        className="link-inline"
+                        onClick={() =>
+                          onOpenCustomer?.(activeCustomer.topCustomerName)
+                        }
+                      >
+                        {activeCustomer.topCustomerName}
+                      </button>{" "}
+                      <span className="perf-row-subvalue">
+                        {activeCustomer.topCustomerOrders} order
+                        {activeCustomer.topCustomerOrders === 1 ? "" : "s"}
+                      </span>
+                    </>
+                  ) : (
+                    "—"
+                  )}
                 </span>
               </div>
               <div className="perf-row perf-row-last">

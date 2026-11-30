@@ -62,7 +62,10 @@ export default function CreateOrderModal({
           : Array.isArray(res?.data)
             ? res.data
             : [];
-        setProducts(list);
+        const liveOnly = list.filter(
+          (p: any) => String(p?.status || "").trim().toLowerCase() === "live",
+        );
+        setProducts(liveOnly);
       })
       .catch(() => {});
     return () => {

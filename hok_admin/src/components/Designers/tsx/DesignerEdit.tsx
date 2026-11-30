@@ -16,6 +16,10 @@ import AuthenticationTab, {
 import ContactCommercialTab, {
   ContactCommercialData,
 } from "../tabs/ContactCommercialTab";
+import {
+  allocateOrderItems,
+  isCancelledOrder,
+} from "../../../utils/orderRevenueAttribution";
 
 type TabKey = "profile" | "performance" | "authentication" | "contact";
 
@@ -36,6 +40,8 @@ interface DesignerEditProps {
   onDeleteProfile: () => void;
   products?: any[];
   orders?: any[];
+  offers?: any[];
+  enquiries?: any[];
   onOpenLister?: (listerId: string) => void;
   onOpenCustomer?: (name: string) => void;
 }
@@ -49,6 +55,8 @@ const DesignerEdit: React.FC<DesignerEditProps> = ({
   onDeleteProfile,
   products = [],
   orders = [],
+  offers = [],
+  enquiries = [],
   onOpenLister,
   onOpenCustomer,
 }) => {
@@ -263,44 +271,73 @@ const DesignerEdit: React.FC<DesignerEditProps> = ({
         )}
         {activeTab === "performance" && (() => {
           const designerNameLower = (currentDesigner.name || "").trim().toLowerCase();
+          const matchesDesignerName = (raw?: string) => {
+            const s = String(raw || "").trim().toLowerCase();
+            if (!designerNameLower || !s) return false;
+            return s === designerNameLower || s.includes(designerNameLower);
+          };
 
-          const matchingProducts = (products || []).filter((p: any) => {
-            const pDesigner = (p.designer || p.brand || "").trim().toLowerCase();
-            return pDesigner === designerNameLower || (designerNameLower && pDesigner.includes(designerNameLower));
+          const matchingProducts = (products || []).filter((p: any) =>
+            matchesDesignerName(p.designer || p.brand),
+          );
+          const matchingProductKeys = new Set<string>();
+          matchingProducts.forEach((p: any) => {
+            [p.productId, p.id, p._id, p.sku, p.name]
+              .filter(Boolean)
+              .forEach((k: any) =>
+                matchingProductKeys.add(String(k).trim().toLowerCase()),
+              );
           });
 
-          const matchingOrders = (orders || []).filter((o: any) => {
-            const oDesigner = (o.designer || o.designerName || "").trim().toLowerCase();
-            const hasItemMatch = (o.items || []).some((it: any) => {
-              const itDesigner = (it.designer || "").trim().toLowerCase();
-              return itDesigner === designerNameLower || (designerNameLower && itDesigner.includes(designerNameLower));
-            });
-            return oDesigner === designerNameLower || hasItemMatch;
-          });
+          const itemBelongsToDesigner = (it: {
+            designer?: string;
+            productId?: string;
+            productName?: string;
+          }) => {
+            if (matchesDesignerName(it.designer)) return true;
+            if (it.productId && matchingProductKeys.has(it.productId.toLowerCase())) {
+              return true;
+            }
+            if (it.productName && matchingProductKeys.has(it.productName.toLowerCase())) {
+              return true;
+            }
+            return false;
+          };
+
+          const matchingOrderEntries = (orders || [])
+            .filter((o: any) => o && !isCancelledOrder(o))
+            .map((o: any) => {
+              const allocated = allocateOrderItems(o, products);
+              return {
+                order: o,
+                items: allocated.filter(itemBelongsToDesigner),
+              };
+            })
+            .filter((entry) => entry.items.length > 0);
 
           const liveCount = matchingProducts.filter((p: any) => {
-            const st = (p.status || "").toLowerCase();
-            return st === "active" || st === "live" || p.isLive;
+            const st = String(p.status || "").trim().toLowerCase();
+            return st === "active" || st === "live" || Boolean(p.isLive);
           }).length;
 
           let lifetimeRentals = 0;
           let rentalRevenueBooked = 0;
           let prelovedGmvBooked = 0;
 
-          matchingOrders.forEach((o: any) => {
-            const isRental = o.mode === "Rental" || !!o.rentalStartDate || (o.items || []).some((i: any) => i.mode === "Rental");
-            const amt = Number(o.amount || o.grandTotal || o.orderValue || 0);
-            if (isRental) {
-              lifetimeRentals += 1;
-              rentalRevenueBooked += amt;
-            } else {
-              prelovedGmvBooked += amt;
-            }
+          matchingOrderEntries.forEach(({ items }) => {
+            items.forEach((it) => {
+              if (it.isRental) {
+                lifetimeRentals += 1;
+                rentalRevenueBooked += it.amount;
+              } else {
+                prelovedGmvBooked += it.amount;
+              }
+            });
           });
 
           const metrics: PerformanceMetrics = {
             livePieces: liveCount,
-            lifetimeRentals: lifetimeRentals,
+            lifetimeRentals,
             rentalRevenueBooked,
             prelovedGmvBooked,
           };
@@ -315,19 +352,22 @@ const DesignerEdit: React.FC<DesignerEditProps> = ({
               listerMap[lId] = { id: lId, name: lName, pieces: 0, live: 0, lifetimeRentals: 0 };
             }
             listerMap[lId].pieces += 1;
-            const st = (p.status || "").toLowerCase();
-            if (st === "active" || st === "live" || p.isLive) {
+            const st = String(p.status || "").trim().toLowerCase();
+            if (st === "active" || st === "live" || Boolean(p.isLive)) {
               listerMap[lId].live += 1;
             }
           });
 
-          matchingOrders.forEach((o: any) => {
-            const rawLId = o.listerId;
-            if (!rawLId) return;
-            const lId = rawLId === "Ananya Sharma" ? "ananya-sharma" : rawLId;
-            if (listerMap[lId] && (o.mode === "Rental" || o.rentalStartDate)) {
-              listerMap[lId].lifetimeRentals += 1;
-            }
+          matchingOrderEntries.forEach(({ order: o, items }) => {
+            items.forEach((it) => {
+              if (!it.isRental) return;
+              const rawLId = it.listerId || o.listerId;
+              if (!rawLId) return;
+              const lId = rawLId === "Ananya Sharma" ? "ananya-sharma" : rawLId;
+              if (listerMap[lId]) {
+                listerMap[lId].lifetimeRentals += 1;
+              }
+            });
           });
 
           const supplyNetwork: SupplyListerRow[] = Object.values(listerMap);
@@ -347,18 +387,19 @@ const DesignerEdit: React.FC<DesignerEditProps> = ({
             const rawLId = p.listerId || "";
             const lId = rawLId;
             const lName = p.listerName || (rawLId ? rawLId : "HOK Stock");
+            const pst = String(p.status || "").trim().toLowerCase();
 
             return {
               id: p.id || p.productId || p._id,
-              code: p.productId || p.sku || p.id,
+              code: p.sku || p.productId || p.id,
               name: p.name || p.title,
               listerId: lId,
               listerName: lName,
-              listingTypes: p.modes || (p.rentalPrice || p.rentPrice ? ["Rental"] : ["Buy New"]),
-              isLive: (p.status || "").toLowerCase() === "active" || p.isLive || true,
+              listingTypes: p.listingModes || p.modes || (p.rentalPrice || p.rentPrice ? ["Rental"] : ["Buy New"]),
+              isLive: pst === "active" || pst === "live" || Boolean(p.isLive),
               rentPrice: p.rentalPrice || p.rentPrice || p.price,
-              rentDuration: p.minimumDurationDays ? `${p.minimumDurationDays} days` : "3 days",
-              sellPrice: p.originalRetailPrice || p.salePrice || p.listingPrice,
+              rentDuration: p.minimumDurationDays ? `${p.minimumDurationDays} days` : "4 days",
+              sellPrice: p.listingPrice || p.salePrice || p.originalRetailPrice,
               timesRented: p.timesRented || 0,
               imageUrl: firstImg,
             };
@@ -367,9 +408,15 @@ const DesignerEdit: React.FC<DesignerEditProps> = ({
           const rentPrices = matchingProducts
             .map((p: any) => Number(p.rentalPrice || p.rentPrice || 0))
             .filter((v: number) => v > 0);
-          const deposits = matchingProducts
+          const productDeposits = matchingProducts
             .map((p: any) => Number(p.securityDeposit || p.deposit || 0))
             .filter((v: number) => v > 0);
+          const orderItemDeposits = matchingOrderEntries
+            .flatMap((entry) => entry.items)
+            .map((it) => Number(it.deposit || 0))
+            .filter((v: number) => v > 0);
+          const deposits =
+            productDeposits.length > 0 ? productDeposits : orderItemDeposits;
 
           let pricingVelocity: PricingVelocity | undefined = undefined;
           if (rentPrices.length > 0) {
@@ -378,14 +425,8 @@ const DesignerEdit: React.FC<DesignerEditProps> = ({
             );
             const minRent = Math.min(...rentPrices);
             const maxRent = Math.max(...rentPrices);
-            const minDep =
-              deposits.length > 0
-                ? Math.min(...deposits)
-                : Math.round(minRent * 0.8);
-            const maxDep =
-              deposits.length > 0
-                ? Math.max(...deposits)
-                : Math.round(maxRent * 0.8);
+            const minDep = deposits.length > 0 ? Math.min(...deposits) : 0;
+            const maxDep = deposits.length > 0 ? Math.max(...deposits) : 0;
 
             const ratedProducts = matchingProducts.filter(
               (p: any) => Number(p.rating || 0) > 0
@@ -400,7 +441,7 @@ const DesignerEdit: React.FC<DesignerEditProps> = ({
                       ) / ratedProducts.length
                     ).toFixed(1)
                   )
-                : 5.0;
+                : 0;
 
             const totalReviews = matchingProducts.reduce(
               (sum: number, p: any) => sum + Number(p.reviewCount || 0),
@@ -418,14 +459,59 @@ const DesignerEdit: React.FC<DesignerEditProps> = ({
                   ? Number((lifetimeRentals / liveCount).toFixed(1))
                   : 0,
               rating: avgRating,
-              reviewCount: totalReviews || matchingOrders.length,
+              reviewCount: totalReviews,
             };
           }
 
+          const matchingOffers = (offers || []).filter((off: any) => {
+            if (!off) return false;
+            if (matchesDesignerName(off.designer)) return true;
+            if (itemBelongsToDesigner({ productId: off.productId, productName: off.productName || off.productTitle })) {
+              return true;
+            }
+            if (Array.isArray(off.pieces)) {
+              return off.pieces.some((pc: any) =>
+                itemBelongsToDesigner({
+                  designer: pc?.designer,
+                  productId: pc?.productId || pc?.id,
+                  productName: pc?.productName || pc?.name,
+                }),
+              );
+            }
+            return false;
+          });
+          const openOffersCount = matchingOffers.filter((off: any) => {
+            const st = String(off.status || "").trim().toLowerCase();
+            return st === "pending" || st === "countered" || st === "open";
+          }).length;
+
+          const matchingEnquiries = (enquiries || []).filter((enq: any) => {
+            if (!enq) return false;
+            if (matchesDesignerName(enq.designer)) return true;
+            if (Array.isArray(enq.pieces)) {
+              return enq.pieces.some((pc: any) =>
+                itemBelongsToDesigner({
+                  designer: pc?.designer,
+                  productId: pc?.productId || pc?.id,
+                  productName: pc?.productName || pc?.name,
+                }),
+              );
+            }
+            return false;
+          });
+          const openEnquiriesCount = matchingEnquiries.filter((enq: any) => {
+            const st = String(enq.status || "").trim().toLowerCase();
+            return st === "new" || st === "in conversation" || st === "on hold";
+          }).length;
+
+          const totalOffersEnquiries =
+            matchingOffers.length + matchingEnquiries.length;
+          const totalOpenOffersEnquiries = openOffersCount + openEnquiriesCount;
+
           let customerPull: CustomerPull | undefined = undefined;
-          if (matchingOrders.length > 0) {
+          if (matchingOrderEntries.length > 0 || totalOffersEnquiries > 0) {
             const custOrdersMap: Record<string, number> = {};
-            matchingOrders.forEach((o: any) => {
+            matchingOrderEntries.forEach(({ order: o }) => {
               const cName = o.customerName || "Customer";
               custOrdersMap[cName] = (custOrdersMap[cName] || 0) + 1;
             });
@@ -443,8 +529,8 @@ const DesignerEdit: React.FC<DesignerEditProps> = ({
               repeatOrders: repeatCount,
               topCustomerName: topCust[0],
               topCustomerOrders: topCust[1],
-              offersEnquiries: 0,
-              offersOpen: 0,
+              offersEnquiries: totalOffersEnquiries,
+              offersOpen: totalOpenOffersEnquiries,
             };
           }
 

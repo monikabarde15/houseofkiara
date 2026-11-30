@@ -22,6 +22,8 @@ const emptyDesigner: Designer = {
 interface DesignersViewProps {
   products?: any[];
   orders?: any[];
+  offers?: any[];
+  enquiries?: any[];
   onEditingChange?: (isEditing: boolean) => void;
   setView?: (view: string) => void;
 }
@@ -29,6 +31,8 @@ interface DesignersViewProps {
 const DesignersView: React.FC<DesignersViewProps> = ({
   products = [],
   orders = [],
+  offers = [],
+  enquiries = [],
   onEditingChange,
   setView,
 }) => {
@@ -162,6 +166,8 @@ const DesignersView: React.FC<DesignersViewProps> = ({
         onDeleteProfile={handleDeleteProfile}
         products={products}
         orders={orders}
+        offers={offers}
+        enquiries={enquiries}
         onOpenLister={(lId) => setView?.(`lister_detail:${lId}`)}
         onOpenCustomer={() => setView?.("customers")}
       />

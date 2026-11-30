@@ -1,13 +1,25 @@
-// Order ID format (frozen with the client):
-//   HOK-<TYPE>-<YY>-<NNNN>
-//   TYPE: REN = rental booking, PRL = preloved purchase, NEW = buy-new order
-//   YY  : 2-digit year, NNNN: 4-digit running number (per type + year)
-//   e.g. HOK-REN-26-0001, HOK-PRL-26-0031, HOK-NEW-26-0008
+// Order ID format (matching Admin mockup & Returns dashboard):
+//   HOK-ORD-<NNN> (001, 002, 003, ..., 999, 1000, ...)
+// Monotonically incremented across all orders via PostgreSQL counter `hok_order_id_counter`.
 import Order from "../models/Order.js";
+import { pool } from "../config/db.js";
 
-export const ORDER_ID_REGEX = /^HOK-(REN|PRL|NEW)-\d{2}-\d{4}$/;
+export const ORDER_ID_PREFIX = "HOK-ORD-";
+export const ORDER_ID_REGEX = /^HOK-ORD-\d{3,10}$/;
 
-// Accepts a mode string ("Rental") or an array of items / modes.
+export function formatOrderId(num) {
+  const n = Math.max(1, Math.floor(Number(num) || 1));
+  return `${ORDER_ID_PREFIX}${String(n).padStart(3, "0")}`;
+}
+
+export function parseOrderSeq(id) {
+  const s = String(id || "").trim();
+  if (!ORDER_ID_REGEX.test(s)) return null;
+  const parsed = Number.parseInt(s.slice(ORDER_ID_PREFIX.length), 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
+// Kept exported for backward compatibility with any callers importing helpers
 export const orderTypeCode = (modeOrItems) => {
   const list = Array.isArray(modeOrItems) ? modeOrItems : [modeOrItems];
   const modes = list.map((x) =>
@@ -24,26 +36,62 @@ export const orderTypeCode = (modeOrItems) => {
 export const yearCode = (date = new Date()) =>
   date.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }).slice(2, 4);
 
-// Remembers what was handed out in this process so two quick requests
-// never receive the same number before their order is saved.
-const issued = new Map();
+let counterReadyPromise = null;
+let issuedMax = 0;
 
-export const nextOrderId = async (modeOrItems, date = new Date()) => {
-  const prefix = `HOK-${orderTypeCode(modeOrItems)}-${yearCode(date)}-`;
-  let max = issued.get(prefix) || 0;
+async function ensureOrderIdCounterTable() {
+  if (!counterReadyPromise) {
+    counterReadyPromise = (async () => {
+      try {
+        await pool.query(`
+          CREATE TABLE IF NOT EXISTS hok_order_id_counter (
+            key TEXT PRIMARY KEY,
+            last_number BIGINT NOT NULL DEFAULT 0
+          );
+        `);
+        await pool.query(
+          `INSERT INTO hok_order_id_counter (key, last_number) VALUES ('order_id', 0) ON CONFLICT (key) DO NOTHING;`,
+        );
+      } catch {
+        // Ignore DB errors in offline/unit environments
+      }
+    })();
+  }
+  await counterReadyPromise;
+}
+
+export const nextOrderId = async (_modeOrItems, _date = new Date()) => {
+  let maxExisting = issuedMax;
   try {
     const rows = await Order.find({});
     (Array.isArray(rows) ? rows : []).forEach((o) => {
-      const id = String(o.orderId || "");
-      if (ORDER_ID_REGEX.test(id) && id.startsWith(prefix)) {
-        const n = parseInt(id.slice(prefix.length), 10);
-        if (!Number.isNaN(n) && n > max) max = n;
+      const n = parseOrderSeq(o.orderId);
+      if (n !== null && n > maxExisting) {
+        maxExisting = n;
       }
     });
   } catch (e) {
     console.warn("nextOrderId lookup failed:", e.message);
   }
-  const next = max + 1;
-  issued.set(prefix, next);
-  return `${prefix}${String(next).padStart(4, "0")}`;
+
+  try {
+    await ensureOrderIdCounterTable();
+    const res = await pool.query(
+      `UPDATE hok_order_id_counter
+       SET last_number = GREATEST(last_number, $1::bigint) + 1
+       WHERE key = 'order_id'
+       RETURNING last_number;`,
+      [maxExisting],
+    );
+    const nextNum = Number(res?.rows?.[0]?.last_number);
+    if (Number.isFinite(nextNum) && nextNum > 0) {
+      issuedMax = Math.max(issuedMax, nextNum);
+      return formatOrderId(nextNum);
+    }
+  } catch (e) {
+    console.warn("nextOrderId counter update failed:", e.message);
+  }
+
+  issuedMax = maxExisting + 1;
+  return formatOrderId(issuedMax);
 };
