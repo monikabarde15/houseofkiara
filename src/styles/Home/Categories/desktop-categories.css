@@ -30,19 +30,21 @@
 
 .desk-categories-grid {
   margin-top: 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
 }
 
 .desk-categories-row-one {
   display: grid;
   grid-template-columns: 1.7fr 1fr;
-  gap: 3px;
+  gap: 15px;
 }
 
 .desk-categories-row-two {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 3px;
-  margin-top: 3px;
+  gap: 15px;
 }
 
 /* ==========================================
