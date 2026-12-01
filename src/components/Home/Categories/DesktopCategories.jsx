@@ -11,11 +11,15 @@ import {
   normalizeCategoryViewAllLink,
 } from "../../../services/categoryApi";
 
-const CategoryTile = ({ category, isLarge = false }) => {
+const CategoryTile = ({ category, isFeatured = false, fallbackCta = "Shop Now" }) => {
   const navigate = useNavigate();
+  const categoryUrl = buildCategoryFilterUrl(category.variant || category.name);
+  const ratio = isFeatured ? 65 : 132;
+  const ctaLabel = category.cta || fallbackCta;
 
-  const handleCategoryClick = () => {
-    navigate(buildCategoryFilterUrl(category.variant || category.name));
+  const handleCategoryClick = (event) => {
+    event.preventDefault();
+    navigate(categoryUrl);
 
     setTimeout(() => {
       window.scrollTo({
@@ -26,41 +30,42 @@ const CategoryTile = ({ category, isLarge = false }) => {
   };
 
   return (
-    <article
-      className={`desk-category-tile desk-category-${category.variant}`}
-      onClick={handleCategoryClick}
+    <div
+      className={`desk-category-col ${
+        isFeatured ? "desk-category-xs12 desk-category-sm8" : "desk-category-xs6 desk-category-sm4"
+      }`}
     >
-      {/* Image Wrapper - handles the scale on hover */}
-      <div className="desk-category-image-wrapper">
-        <img
-          src={category.desktopImage}
-          alt={category.name}
-          loading="lazy"
-          style={{
-            width: "100%",
-            height: "100%",
-            objectFit: "cover",
-            objectPosition: "center top",
-            position: "absolute",
-            inset: 0,
-            zIndex: 0,
-          }}
-        />
-        {/* Overlay for gradient (if needed) */}
-        <div className="desk-category-overlay" />
-      </div>
-
-      <div className="desk-category-content">
-        <h3
-          className={
-            isLarge ? "desk-category-title-large" : "desk-category-title-small"
-          }
+      <div className="desk-category-prel desk-category-gutter">
+        <a
+          href={categoryUrl}
+          className="desk-category-tile"
+          onClick={handleCategoryClick}
         >
-          {category.name}
-        </h3>
-        <span className="desk-category-cta">{category.cta}</span>
+          <div className="desk-category-prel">
+            <div
+              className="desk-category-ratio-wrapper"
+              style={{ paddingTop: `${ratio}%` }}
+            >
+              <div className="desk-category-loader">
+                <img
+                  src={category.desktopImage}
+                  alt={category.name}
+                  className="desk-category-image"
+                  loading="lazy"
+                />
+                <div className="desk-category-shimmer" />
+              </div>
+            </div>
+            <div className="desk-category-overlay" />
+          </div>
+
+          <div className="desk-category-content">
+            <span className="desk-category-title">{category.name}</span>
+            <span className="desk-category-cta">{ctaLabel}</span>
+          </div>
+        </a>
       </div>
-    </article>
+    </div>
   );
 };
 
@@ -70,8 +75,10 @@ const DesktopCategories = ({ data }) => {
   const heading = categories.heading || categoriesData.title || "Shop by *Category*";
   const viewAllText = categories.viewAll?.text || categories.viewAll?.lbl || "View All →";
   const viewAllHref = normalizeCategoryViewAllLink(categories.viewAll?.link || categories.viewAll?.url);
+  const ctaFallback = categories.ctaLbl || "Shop Now";
   const rowOne = categories.rowOne && categories.rowOne.length > 0 ? categories.rowOne : categoriesData.rowOne;
   const rowTwo = categories.rowTwo && categories.rowTwo.length > 0 ? categories.rowTwo : categoriesData.rowTwo;
+  const categoryTiles = [...rowOne, ...rowTwo];
 
   return (
     <section className="desk-categories">
@@ -86,17 +93,14 @@ const DesktopCategories = ({ data }) => {
       </div>
 
       <div className="desk-categories-grid">
-        <div className="desk-categories-row-one">
-          {rowOne.map((category) => (
-            <CategoryTile key={category.id} category={category} isLarge />
-          ))}
-        </div>
-
-        <div className="desk-categories-row-two">
-          {rowTwo.map((category) => (
-            <CategoryTile key={category.id} category={category} />
-          ))}
-        </div>
+        {categoryTiles.map((category, index) => (
+          <CategoryTile
+            key={category.id || `${category.name}-${index}`}
+            category={category}
+            isFeatured={index === 0}
+            fallbackCta={ctaFallback}
+          />
+        ))}
       </div>
     </section>
   );
