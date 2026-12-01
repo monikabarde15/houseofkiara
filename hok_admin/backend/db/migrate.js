@@ -714,6 +714,28 @@ export const migrationQueries = [
   `CREATE INDEX IF NOT EXISTS idx_team_history_occurred_at ON team_history(occurred_at DESC);`,
   `CREATE INDEX IF NOT EXISTS idx_team_history_data_gin ON team_history USING GIN (data);`,
 
+  // 23. Message Send Logs Table
+  `CREATE TABLE IF NOT EXISTS message_send_logs (
+    _id VARCHAR(64) PRIMARY KEY,
+    log_id VARCHAR(100) UNIQUE NOT NULL,
+    message_id VARCHAR(255),
+    channel VARCHAR(50),
+    outcome VARCHAR(50),
+    data JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );`,
+  `CREATE INDEX IF NOT EXISTS idx_message_send_logs_created_at ON message_send_logs(created_at DESC);`,
+  `CREATE INDEX IF NOT EXISTS idx_message_send_logs_channel ON message_send_logs(channel);`,
+
+  // 24. Messaging Sender & Delivery Config Table
+  `CREATE TABLE IF NOT EXISTS messaging_sender_config (
+    key VARCHAR(100) PRIMARY KEY,
+    data JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );`,
+
   // Optional RBAC linkage columns on admins
   `ALTER TABLE admins ADD COLUMN IF NOT EXISTS role_id VARCHAR(100) DEFAULT 'founder';`,
   `ALTER TABLE admins ADD COLUMN IF NOT EXISTS person_id VARCHAR(100);`,

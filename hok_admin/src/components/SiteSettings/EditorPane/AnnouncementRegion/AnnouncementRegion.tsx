@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import './AnnouncementRegion.css';
 import { AnnouncementSettings, AnnouncementMessageItem, HealthIssue } from '../../types/siteSettings.types';
 import { Card } from '../../shared/Card/Card';
@@ -21,6 +21,8 @@ export const AnnouncementRegion: React.FC<AnnouncementRegionProps> = ({
   issues,
   onNavigateModule
 }) => {
+  const [lastAddedId, setLastAddedId] = useState<string | null>(null);
+
   const handleUpdateMessage = (index: number, updated: AnnouncementMessageItem) => {
     const newMessages = [...settings.messages];
     newMessages[index] = updated;
@@ -41,8 +43,9 @@ export const AnnouncementRegion: React.FC<AnnouncementRegionProps> = ({
   };
 
   const handleAddMessage = () => {
+    const id = `msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const newMsg: AnnouncementMessageItem = {
-      id: `msg-${Date.now()}`,
+      id,
       text: 'New announcement phrase',
       italicSerif: false,
       showsOn: 'All pages',
@@ -51,6 +54,7 @@ export const AnnouncementRegion: React.FC<AnnouncementRegionProps> = ({
       expiresDate: '',
       enabled: true
     };
+    setLastAddedId(id);
     onChange({ ...settings, messages: [...settings.messages, newMsg] });
   };
 
@@ -161,6 +165,8 @@ export const AnnouncementRegion: React.FC<AnnouncementRegionProps> = ({
             onMoveDown={() => handleMoveMessage(index, index + 1)}
             canMoveUp={index > 0}
             canMoveDown={index < settings.messages.length - 1}
+            autoFocusText={msg.id === lastAddedId}
+            onAutoFocusHandled={() => setLastAddedId(null)}
           />
         ))}
 

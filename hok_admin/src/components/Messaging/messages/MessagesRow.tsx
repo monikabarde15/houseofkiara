@@ -12,6 +12,8 @@ interface MessagesRowProps {
   onRowClick: (id: string) => void;
   onCopy: (id: string) => void;
   onRemove?: (id: string) => void;
+  onSend?: (id: string) => void;
+  busy?: boolean;
 }
 
 const STATUS_PILL_MAP = {
@@ -33,6 +35,8 @@ export const MessagesRow: React.FC<MessagesRowProps> = ({
   onRowClick,
   onCopy,
   onRemove,
+  onSend,
+  busy = false,
 }) => {
   const handleRowClick = () => {
     onRowClick(message.id);
@@ -107,20 +111,35 @@ export const MessagesRow: React.FC<MessagesRowProps> = ({
         <div className="msg-row-editor">{message.editor}</div>
       </td>
       <td className="msg-row-actions">
-        <Button variant="secondary" size="small" onClick={handleEditClick}>
+        <Button
+          variant="secondary"
+          size="small"
+          onClick={handleEditClick}
+          disabled={busy}
+        >
           {message.status === "Not written" ? "Write" : "Edit"}
         </Button>
         <Button
           variant="secondary"
           size="small"
+          disabled={busy}
           onClick={(e) => {
             e.stopPropagation();
-            toast.success(`Manual sending for "${message.name}" triggered.`);
+            if (onSend) {
+              onSend(message.id);
+            } else {
+              toast.success(`Manual sending for "${message.name}" triggered.`);
+            }
           }}
         >
           Send
         </Button>
-        <Button variant="secondary" size="small" onClick={handleCopyClick}>
+        <Button
+          variant="secondary"
+          size="small"
+          onClick={handleCopyClick}
+          disabled={busy}
+        >
           Copy
         </Button>
         {onRemove && message.isYours && (
@@ -128,6 +147,7 @@ export const MessagesRow: React.FC<MessagesRowProps> = ({
             variant="secondary"
             size="small"
             onClick={handleRemoveClick}
+            disabled={busy}
             className="msg-row-remove-btn"
           >
             Remove

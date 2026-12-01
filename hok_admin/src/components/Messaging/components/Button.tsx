@@ -17,10 +17,12 @@ export const Button: React.FC<ButtonProps> = ({
   icon,
   saved = false,
   className = "",
+  type = "button",
   ...props
 }) => {
   return (
     <button
+      type={type}
       className={`msg-btn msg-btn--${variant} msg-btn--${size} ${className}`}
       {...props}
     >

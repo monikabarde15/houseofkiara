@@ -1144,6 +1144,10 @@ function AdminWorkspace({
           setSelectedMessageId={setSelectedMessageId}
           messages={messages}
           setMessages={setMessages}
+          customers={customers}
+          listers={listers}
+          designers={designers}
+          orders={orders}
         />
       );
     }

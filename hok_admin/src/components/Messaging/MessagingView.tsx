@@ -28,6 +28,10 @@ interface MessagingViewProps {
   setSelectedMessageId?: (id: string | null) => void;
   messages?: Message[];
   setMessages?: React.Dispatch<React.SetStateAction<Message[]>>;
+  customers?: any[];
+  listers?: any[];
+  designers?: any[];
+  orders?: any[];
 }
 
 export const MessagingView: React.FC<MessagingViewProps> = ({
@@ -37,6 +41,10 @@ export const MessagingView: React.FC<MessagingViewProps> = ({
   setSelectedMessageId: propSetSelectedMessageId,
   messages: propMessages,
   setMessages: propSetMessages,
+  customers = [],
+  listers = [],
+  designers = [],
+  orders = [],
 }) => {
   const [localActiveTab, localSetActiveTab] = useState("messages");
   const [localSelectedMessageId, localSetSelectedMessageId] = useState<
@@ -108,6 +116,45 @@ export const MessagingView: React.FC<MessagingViewProps> = ({
     setActiveTab("messages");
   };
 
+  const handleMessageCreated = (newMsg: Message) => {
+    setMessages((prev) => [
+      newMsg,
+      ...prev.filter((m) => m.id !== newMsg.id),
+    ]);
+    setSelectedMessageId(newMsg.id);
+    setActiveTab("editor");
+  };
+
+  const handleMessageRemoved = (removedId: string) => {
+    setMessages((prev) => prev.filter((m) => m.id !== removedId));
+    if (selectedMessageId === removedId) {
+      setSelectedMessageId(null);
+      setActiveTab("messages");
+    }
+  };
+
+  const handleMessageUpdated = (updatedMsg: Message) => {
+    setMessages((prev) =>
+      prev.map((m) => (m.id === updatedMsg.id ? { ...m, ...updatedMsg } : m)),
+    );
+  };
+
+  const handleOpenSend = (messageId: string) => {
+    setSelectedMessageId(messageId);
+    setActiveTab("send");
+  };
+
+  const handleSentIncrement = (messageId: string, count: number) => {
+    if (!messageId || !count) return;
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.id === messageId
+          ? { ...m, sentCount: (Number(m.sentCount) || 0) + count }
+          : m,
+      ),
+    );
+  };
+
   const renderTabContent = () => {
     switch (activeTab) {
       case "messages":
@@ -116,6 +163,9 @@ export const MessagingView: React.FC<MessagingViewProps> = ({
             messages={messages}
             setMessages={setMessages}
             onOpenEditor={handleOpenEditor}
+            onNewMessageCreated={handleMessageCreated}
+            onMessageRemoved={handleMessageRemoved}
+            onSendMessage={handleOpenSend}
           />
         );
       case "editor": {
@@ -126,14 +176,27 @@ export const MessagingView: React.FC<MessagingViewProps> = ({
             message={selectedMessage}
             onBack={handleBackToMessages}
             onSelectMessage={handleOpenEditor}
-            onNewMessageCreated={(newMsg) => {
-              setMessages((prev) => [newMsg, ...prev]);
-            }}
+            onNewMessageCreated={handleMessageCreated}
+            onMessageRemoved={handleMessageRemoved}
+            onMessageUpdated={handleMessageUpdated}
+            onSendMessage={handleOpenSend}
           />
         );
       }
       case "send":
-        return <SendTab />;
+        return (
+          <SendTab
+            messages={messages}
+            selectedMessageId={selectedMessageId}
+            onSelectMessage={setSelectedMessageId}
+            onSentComplete={handleSentIncrement}
+            onOpenSetup={() => setActiveTab("setup")}
+            customers={customers}
+            listers={listers}
+            designers={designers}
+            orders={orders}
+          />
+        );
       case "sendlog":
         return <SendLogTab />;
       case "setup": // ✅ Changed from 'settings' to 'setup'

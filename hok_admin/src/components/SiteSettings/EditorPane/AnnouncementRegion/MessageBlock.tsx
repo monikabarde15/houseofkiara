@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import './AnnouncementRegion.css';
 import { AnnouncementMessageItem, ScopeOption, MessageState } from '../../types/siteSettings.types';
 import { Field } from '../../shared/Field/Field';
@@ -15,6 +15,8 @@ interface MessageBlockProps {
   onMoveDown: () => void;
   canMoveUp: boolean;
   canMoveDown: boolean;
+  autoFocusText?: boolean;
+  onAutoFocusHandled?: () => void;
 }
 
 export const MessageBlock: React.FC<MessageBlockProps> = ({
@@ -25,9 +27,24 @@ export const MessageBlock: React.FC<MessageBlockProps> = ({
   onMoveUp,
   onMoveDown,
   canMoveUp,
-  canMoveDown
+  canMoveDown,
+  autoFocusText = false,
+  onAutoFocusHandled,
 }) => {
   const [pointerTarget, setPointerTarget] = useState<HTMLElement | null>(null);
+  const blockRef = useRef<HTMLDivElement | null>(null);
+  const textInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!autoFocusText) return;
+    blockRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    const timer = window.setTimeout(() => {
+      textInputRef.current?.focus();
+      textInputRef.current?.select();
+      onAutoFocusHandled?.();
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [autoFocusText, onAutoFocusHandled]);
 
   // Compute live message state (Spec 10.1 & 16.1)
   const computeState = (): { state: MessageState; countdown?: string } => {
@@ -74,7 +91,7 @@ export const MessageBlock: React.FC<MessageBlockProps> = ({
   const isSiteWide = message.showsOn === 'All pages';
 
   return (
-    <div className="hok-msg-block" id={`ann-msg-block-${index + 1}`}>
+    <div ref={blockRef} className="hok-msg-block" id={`ann-msg-block-${index + 1}`}>
       {/* Header Strip (Spec 10.1) */}
       <div className="hok-msg-header-strip">
         <span className="hok-msg-index">Message {index + 1}</span>
@@ -131,6 +148,7 @@ export const MessageBlock: React.FC<MessageBlockProps> = ({
           pointerHint="Insert a live value — it prints the current figure wherever this appears"
         >
           <input
+            ref={textInputRef}
             type="text"
             className="hok-field-input"
             value={message.text}

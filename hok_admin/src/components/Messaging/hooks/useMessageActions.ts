@@ -1,5 +1,5 @@
 // hooks/useMessageActions.ts
-import { useState, useCallback } from "react";
+import { useState, useCallback, useRef } from "react";
 import { ALERTS } from "../utils/alerts";
 import { Message } from "../types/messaging.types";
 import { messageService } from "../services/messageService";
@@ -11,75 +11,80 @@ interface UseMessageActionsOptions {
 
 export const useMessageActions = (options: UseMessageActionsOptions = {}) => {
   const [loading, setLoading] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [busyMessageId, setBusyMessageId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
 
   // Creating a new message via DB API
   const createMessage = useCallback(async () => {
+    setCreating(true);
     setLoading(true);
     try {
       const newMessage = await messageService.createMessage();
-      options.onSuccess?.();
+      setError(null);
+      optionsRef.current.onSuccess?.();
       return newMessage;
     } catch (err: any) {
       const msg = err.message || "Failed to create message";
       setError(msg);
-      options.onError?.(msg);
+      optionsRef.current.onError?.(msg);
       return null;
     } finally {
+      setCreating(false);
       setLoading(false);
     }
-  }, [options]);
+  }, []);
 
   // Copying a message via DB API
-  const copyMessage = useCallback(
-    async (message: Message) => {
-      setLoading(true);
-      try {
-        const copiedMessage = await messageService.copyMessage(message.id);
-        options.onSuccess?.();
-        return copiedMessage;
-      } catch (err: any) {
-        const msg = err.message || "Failed to copy message";
-        setError(msg);
-        options.onError?.(msg);
-        return null;
-      } finally {
-        setLoading(false);
-      }
-    },
-    [options],
-  );
+  const copyMessage = useCallback(async (message: Message) => {
+    setBusyMessageId(message.id);
+    setLoading(true);
+    try {
+      const copiedMessage = await messageService.copyMessage(
+        message.id,
+        message,
+      );
+      setError(null);
+      optionsRef.current.onSuccess?.();
+      return copiedMessage;
+    } catch (err: any) {
+      const msg = err.message || "Failed to copy message";
+      setError(msg);
+      optionsRef.current.onError?.(msg);
+      return null;
+    } finally {
+      setBusyMessageId(null);
+      setLoading(false);
+    }
+  }, []);
 
   // Removing a message via DB API
-  const removeMessage = useCallback(
-    async (message: Message) => {
-      setLoading(true);
-      try {
-        if (message.sentCount && message.sentCount > 0) {
-          const alertMsg = ALERTS.REMOVE_SENT_MESSAGE(message.sentCount);
-          options.onError?.(alertMsg);
-          return false;
-        }
+  const removeMessage = useCallback(async (message: Message) => {
+    if (!message.isYours) {
+      optionsRef.current.onError?.(ALERTS.REMOVE_BUILTIN_MESSAGE);
+      return false;
+    }
 
-        if (!message.isYours) {
-          options.onError?.(ALERTS.REMOVE_BUILTIN_MESSAGE);
-          return false;
-        }
-
-        await messageService.deleteMessage(message.id);
-        options.onSuccess?.();
-        return true;
-      } catch (err: any) {
-        const msg = err.message || "Failed to remove message";
-        setError(msg);
-        options.onError?.(msg);
-        return false;
-      } finally {
-        setLoading(false);
-      }
-    },
-    [options],
-  );
+    setBusyMessageId(message.id);
+    setLoading(true);
+    try {
+      await messageService.deleteMessage(message.id);
+      setError(null);
+      optionsRef.current.onSuccess?.();
+      return true;
+    } catch (err: any) {
+      const msg = err.message || "Failed to remove message";
+      setError(msg);
+      optionsRef.current.onError?.(msg);
+      return false;
+    } finally {
+      setBusyMessageId(null);
+      setLoading(false);
+    }
+  }, []);
 
   // Logging a message sent by hand
   const logHandSent = useCallback(
@@ -87,7 +92,7 @@ export const useMessageActions = (options: UseMessageActionsOptions = {}) => {
       setLoading(true);
       try {
         if (!data.name || !data.channel || !data.about) {
-          options.onError?.("All fields are required.");
+          optionsRef.current.onError?.("All fields are required.");
           return null;
         }
 
@@ -104,18 +109,18 @@ export const useMessageActions = (options: UseMessageActionsOptions = {}) => {
           about: data.about,
           sentBy: "You",
         };
-        options.onSuccess?.();
+        optionsRef.current.onSuccess?.();
         return logEntry;
-      } catch (err) {
+      } catch {
         const msg = "Failed to log hand-sent message";
         setError(msg);
-        options.onError?.(msg);
+        optionsRef.current.onError?.(msg);
         return null;
       } finally {
         setLoading(false);
       }
     },
-    [options],
+    [],
   );
 
   // Sending a test
@@ -126,27 +131,29 @@ export const useMessageActions = (options: UseMessageActionsOptions = {}) => {
         const unfilled = variables.filter((v) => !wording.includes(`{{${v}}}`));
         if (unfilled.length > 0) {
           const alertMsg = ALERTS.TEST_CANNOT_FILL(unfilled[0]);
-          options.onError?.(alertMsg);
+          optionsRef.current.onError?.(alertMsg);
           return false;
         }
 
         await new Promise((resolve) => setTimeout(resolve, 1000));
-        options.onSuccess?.();
+        optionsRef.current.onSuccess?.();
         return true;
-      } catch (err) {
+      } catch {
         const msg = "Failed to send test";
         setError(msg);
-        options.onError?.(msg);
+        optionsRef.current.onError?.(msg);
         return false;
       } finally {
         setLoading(false);
       }
     },
-    [options],
+    [],
   );
 
   return {
     loading,
+    creating,
+    busyMessageId,
     error,
     createMessage,
     copyMessage,

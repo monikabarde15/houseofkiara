@@ -1,5 +1,5 @@
 // modals/ConfirmModal.tsx
-import React from "react";
+import React, { useEffect } from "react";
 import { Button } from "../components/Button";
 import "./styles/ConfirmModal.css";
 
@@ -12,6 +12,7 @@ interface ConfirmModalProps {
   onConfirm: () => void;
   onCancel: () => void;
   isDestructive?: boolean;
+  loading?: boolean;
 }
 
 export const ConfirmModal: React.FC<ConfirmModalProps> = ({
@@ -23,11 +24,23 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   onConfirm,
   onCancel,
   isDestructive = false,
+  loading = false,
 }) => {
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !loading) {
+        onCancel();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, loading, onCancel]);
+
   if (!isOpen) return null;
 
   const handleBackdropClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (e.target === e.currentTarget) {
+    if (e.target === e.currentTarget && !loading) {
       onCancel();
     }
   };
@@ -38,14 +51,15 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
         {title && <div className="msg-confirm-title">{title}</div>}
         <div className="msg-confirm-message">{message}</div>
         <div className="msg-confirm-actions">
-          <Button variant="secondary" onClick={onCancel}>
+          <Button variant="secondary" onClick={onCancel} disabled={loading}>
             {cancelLabel}
           </Button>
           <Button
             variant={isDestructive ? "primary" : "primary"}
             onClick={onConfirm}
+            disabled={loading}
           >
-            {confirmLabel}
+            {loading ? "Please wait..." : confirmLabel}
           </Button>
         </div>
       </div>

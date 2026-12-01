@@ -11,17 +11,9 @@ import { WhatsAppPreview } from "./WhatsAppPreview";
 import { AttachmentStrip } from "./AttachmentStrip";
 import { DocumentViewer } from "../modals/DocumentViewer";
 import { ALERTS } from "../utils/alerts";
+import { Message, Wording } from "../types/messaging.types";
 import toast from "react-hot-toast";
 import "./styles/EditorWordingCard.css";
-
-interface Wording {
-  id: string;
-  name: string;
-  subject: string;
-  previewLine: string;
-  email: string;
-  whatsapp: string;
-}
 
 // UPDATED: Now shows 3 wordings for "Dispatched" message
 // Per addendum: Rental, Preloved, Buy New
@@ -58,21 +50,38 @@ const MOCK_WORDINGS: Wording[] = [
   },
 ];
 
+interface EditorWordingSavePayload {
+  wordings: Wording[];
+  channels: Array<"email" | "whatsapp" | "website">;
+  subject: string;
+  status: "Live";
+}
+
 interface EditorWordingCardProps {
+  message?: Message | null;
   messageRequired?: boolean;
   onSendTest?: () => void;
   onSendToSomeone?: () => void;
   onWordingChange?: (content: string) => void;
+  onSaveWordings?: (payload: EditorWordingSavePayload) => Promise<void> | void;
 }
 
 export const EditorWordingCard: React.FC<EditorWordingCardProps> = ({
+  message,
   messageRequired = true,
   onSendTest,
   onSendToSomeone,
   onWordingChange,
+  onSaveWordings,
 }) => {
-  const [wordings, setWordings] = useState<Wording[]>(MOCK_WORDINGS);
-  const [activeWordingId, setActiveWordingId] = useState("1");
+  const initialWordings =
+    message?.wordings && message.wordings.length > 0
+      ? message.wordings
+      : MOCK_WORDINGS;
+  const [wordings, setWordings] = useState<Wording[]>(initialWordings);
+  const [activeWordingId, setActiveWordingId] = useState(
+    initialWordings[0]?.id || "1",
+  );
   const [emailContent, setEmailContent] = useState("");
   const [whatsappContent, setWhatsappContent] = useState("");
   const [subjectContent, setSubjectContent] = useState("");
@@ -82,12 +91,28 @@ export const EditorWordingCard: React.FC<EditorWordingCardProps> = ({
   const [selectedDocument, setSelectedDocument] = useState<string | null>(null);
   const [activeDocData, setActiveDocData] = useState<any>(null);
 
-  const [whatsappOn, setWhatsappOn] = useState(false);
-  const [websiteOn, setWebsiteOn] = useState(false);
+  const [whatsappOn, setWhatsappOn] = useState<boolean>(
+    () => message?.channels?.includes("whatsapp") ?? true,
+  );
+  const [websiteOn, setWebsiteOn] = useState<boolean>(
+    () => message?.channels?.includes("website") ?? false,
+  );
   const [focusedField, setFocusedField] = useState<
     "subject" | "preview" | "email" | "whatsapp"
   >("email");
   const [isSaved, setIsSaved] = useState(false);
+
+  useEffect(() => {
+    const next =
+      message?.wordings && message.wordings.length > 0
+        ? message.wordings
+        : MOCK_WORDINGS;
+    setWordings(next);
+    setActiveWordingId(next[0]?.id || "1");
+    setWhatsappOn(message?.channels?.includes("whatsapp") ?? true);
+    setWebsiteOn(message?.channels?.includes("website") ?? false);
+    setAlertMessage(null);
+  }, [message?.id]);
 
   const activeWording =
     wordings.find((w) => w.id === activeWordingId) || wordings[0];
@@ -114,7 +139,7 @@ export const EditorWordingCard: React.FC<EditorWordingCardProps> = ({
 
   const handleAddWording = () => {
     const newWording: Wording = {
-      id: String(Date.now()),
+      id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       name: `Copy of ${activeWording.name}`,
       subject: activeWording.subject,
       previewLine: activeWording.previewLine,
@@ -133,7 +158,7 @@ export const EditorWordingCard: React.FC<EditorWordingCardProps> = ({
     const count = existingBlank.length;
     const name = count === 0 ? "New wording" : `New wording ${count + 1}`;
     const newWording: Wording = {
-      id: String(Date.now()),
+      id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       name,
       subject: "",
       previewLine: "",
@@ -144,7 +169,7 @@ export const EditorWordingCard: React.FC<EditorWordingCardProps> = ({
     setActiveWordingId(newWording.id);
   };
 
-  // K5 - Removing a wording
+  // K5 - Removing a wording smoothly and safely updating active selection
   const handleRemoveWording = (id: string) => {
     if (wordings.length <= 1) {
       setAlertMessage(ALERTS.REMOVE_LAST_WORDING);
@@ -154,15 +179,13 @@ export const EditorWordingCard: React.FC<EditorWordingCardProps> = ({
     const wording = wordings.find((w) => w.id === id);
     if (!wording) return;
 
-    setAlertMessage(`Remove the "${wording.name}" wording from this message?`);
-    // In production, would show confirm modal
-    setTimeout(() => {
-      setWordings(wordings.filter((w) => w.id !== id));
-      if (id === activeWordingId) {
-        setActiveWordingId(wordings[0].id);
-      }
-      setAlertMessage(null);
-    }, 2000);
+    const remaining = wordings.filter((w) => w.id !== id);
+    setWordings(remaining);
+    if (id === activeWordingId && remaining.length > 0) {
+      setActiveWordingId(remaining[0].id);
+    }
+    setAlertMessage(null);
+    toast.success(`Removed "${wording.name}" wording`);
   };
 
   // K6 - Crossing off an attachment
@@ -293,14 +316,23 @@ export const EditorWordingCard: React.FC<EditorWordingCardProps> = ({
     });
     setWordings(updatedWordings);
 
-    // Save to real database if message prop is passed / ID exists
+    const channels: Array<"email" | "whatsapp" | "website"> = ["email"];
+    if (whatsappOn) channels.push("whatsapp");
+    if (websiteOn) channels.push("website");
+
     try {
-      if (activeWordingId) {
-        // Trigger update via API if needed
+      if (onSaveWordings) {
+        await onSaveWordings({
+          wordings: updatedWordings,
+          channels,
+          subject: subjectContent,
+          status: "Live",
+        });
       }
       toast.success("Wording saved successfully!");
-    } catch (err) {
+    } catch (err: any) {
       console.error("Save wording error:", err);
+      toast.error(err?.message || "Failed to save wording");
     }
 
     setTimeout(() => {

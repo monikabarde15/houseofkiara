@@ -23,3 +23,44 @@
   color: var(--terra);
   margin-top: 3px;
 }
+
+.msg-sender-section-box {
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid var(--msg-card-border, #ede6dc);
+  border-radius: var(--msg-radius, 4px);
+  background: #fcfaf6;
+}
+
+.msg-sender-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.msg-sender-section-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--msg-charcoal);
+}
+
+.msg-sender-status-pill {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.msg-sender-status-pill.is-ok {
+  background: #e8efe5;
+  color: #2d5e37;
+}
+
+.msg-sender-status-pill.is-warn {
+  background: #fdf3dc;
+  color: #8a6418;
+}

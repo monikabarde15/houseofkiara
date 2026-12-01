@@ -10,6 +10,8 @@ interface MessagesTableProps {
   onRowClick: (id: string) => void;
   onCopy: (id: string) => void;
   onRemove?: (id: string) => void;
+  onSend?: (id: string) => void;
+  busyMessageId?: string | null;
 }
 
 const GROUP_ORDER = [
@@ -77,6 +79,8 @@ export const MessagesTable: React.FC<MessagesTableProps> = ({
   onRowClick,
   onCopy,
   onRemove,
+  onSend,
+  busyMessageId = null,
 }) => {
   // Group messages
   const groupedMessages: Record<string, Message[]> = {};
@@ -122,6 +126,8 @@ export const MessagesTable: React.FC<MessagesTableProps> = ({
                   onRowClick={onRowClick}
                   onCopy={onCopy}
                   onRemove={onRemove}
+                  onSend={onSend}
+                  busy={busyMessageId === msg.id}
                 />
               ))}
             </React.Fragment>

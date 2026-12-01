@@ -1,14 +1,16 @@
 // tabs/EditorTab.tsx (UPDATED)
 import React, { useState } from "react";
+import toast from "react-hot-toast";
 import { Button } from "../components/Button";
 import { EditorHeader } from "../editor/EditorHeader";
 import { EditorMessageCard } from "../editor/EditorMessageCard";
 import { EditorWordingCard } from "../editor/EditorWordingCard";
 import { useMessageActions } from "../hooks/useMessageActions";
+import { messageService } from "../services/messageService";
 import { ConfirmModal } from "../modals/ConfirmModal";
 import { ProblemBanner } from "../messages/ProblemBanner";
 import { ALERTS } from "../utils/alerts";
-import { Message } from "../types/messaging.types";
+import { Message, Wording } from "../types/messaging.types";
 import "./styles/EditorTab.css";
 
 interface EditorTabProps {
@@ -16,6 +18,9 @@ interface EditorTabProps {
   onBack: () => void;
   onSelectMessage?: (id: string) => void;
   onNewMessageCreated?: (newMsg: Message) => void;
+  onMessageRemoved?: (removedId: string) => void;
+  onMessageUpdated?: (updatedMsg: Message) => void;
+  onSendMessage?: (messageId: string) => void;
 }
 
 export const EditorTab: React.FC<EditorTabProps> = ({
@@ -23,61 +28,159 @@ export const EditorTab: React.FC<EditorTabProps> = ({
   onBack,
   onSelectMessage,
   onNewMessageCreated,
+  onMessageRemoved,
+  onMessageUpdated,
+  onSendMessage,
 }) => {
   const [alertMessage, setAlertMessage] = useState<string | null>(null);
   const [showTestConfirm, setShowTestConfirm] = useState(false);
   const [showSendConfirm, setShowSendConfirm] = useState(false);
+  const [showRemoveConfirm, setShowRemoveConfirm] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [wordingContent, setWordingContent] = useState("");
 
-  const { loading, sendTest, createMessage } = useMessageActions({
-    onSuccess: () => {
-      setAlertMessage("Test sent successfully!");
-      setTimeout(() => setAlertMessage(null), 3000);
-    },
+  const {
+    loading,
+    creating,
+    busyMessageId,
+    sendTest,
+    createMessage,
+    copyMessage,
+    removeMessage,
+  } = useMessageActions({
     onError: (error) => {
       setAlertMessage(error);
     },
   });
 
   const handleNewMessage = async () => {
+    if (creating) return;
     const newMsg = await createMessage();
     if (newMsg) {
+      toast.success("New message created");
       if (onNewMessageCreated) {
         onNewMessageCreated(newMsg);
-      }
-      if (onSelectMessage) {
+      } else if (onSelectMessage) {
         onSelectMessage(newMsg.id);
       }
     }
   };
 
-  // K9 - Sending a test
-  const handleSendTest = () => {
-    const variables = ["customer_name", "order_id", "item_name"];
-    const hasUnfilled = variables.some(
-      (v) => !wordingContent.includes(`{{${v}}}`),
-    );
+  const handleCopyCurrent = async () => {
+    if (!message || busyMessageId === message.id) return;
+    const copied = await copyMessage(message);
+    if (copied) {
+      toast.success(`Copied "${message.name}"`);
+      if (onNewMessageCreated) {
+        onNewMessageCreated(copied);
+      } else if (onSelectMessage) {
+        onSelectMessage(copied.id);
+      }
+    }
+  };
 
-    if (hasUnfilled) {
-      setAlertMessage(ALERTS.TEST_CANNOT_FILL("customer_name"));
+  const handleRequestRemove = () => {
+    if (!message) return;
+    if (!message.isYours) {
+      setAlertMessage(ALERTS.REMOVE_BUILTIN_MESSAGE);
+      toast.error(ALERTS.REMOVE_BUILTIN_MESSAGE);
       return;
     }
+    setShowRemoveConfirm(true);
+  };
 
+  const handleConfirmRemove = async () => {
+    if (!message) return;
+    setShowRemoveConfirm(false);
+    const success = await removeMessage(message);
+    if (success) {
+      toast.success(`Removed "${message.name}"`);
+      if (onMessageRemoved) {
+        onMessageRemoved(message.id);
+      } else {
+        onBack();
+      }
+    }
+  };
+
+  const handleSaveDetails = async (updates: Partial<Message>) => {
+    if (!message || saving) return;
+    setSaving(true);
+    try {
+      const updated = await messageService.updateMessage(message.id, updates);
+      onMessageUpdated?.(updated);
+      setAlertMessage(null);
+      toast.success("Message details saved");
+    } catch (err: any) {
+      const msg = err?.message || "Failed to save message details";
+      setAlertMessage(msg);
+      toast.error(msg);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSaveWordings = async (payload: {
+    wordings: Wording[];
+    channels: Array<"email" | "whatsapp" | "website">;
+    subject: string;
+    status: "Live";
+  }) => {
+    if (!message) return;
+    const updated = await messageService.updateMessage(message.id, {
+      wordings: payload.wordings,
+      wordingCount: payload.wordings.length,
+      channels: payload.channels,
+      subject: payload.subject,
+      status: payload.status,
+    });
+    onMessageUpdated?.(updated);
+  };
+
+  // K9 - Sending a test via real Email / WhatsApp preview
+  const handleSendTest = () => {
+    if (!wordingContent.trim()) {
+      setAlertMessage("Write some wording first before sending a test.");
+      return;
+    }
     setShowTestConfirm(true);
   };
 
   const handleConfirmTest = async () => {
-    const variables = ["customer_name", "order_id", "item_name"];
-    await sendTest(wordingContent, variables);
+    if (!message) return;
     setShowTestConfirm(false);
+    try {
+      const parts = wordingContent.split("\n");
+      const result = await messageService.sendTestMessage({
+        messageId: message.id,
+        messageName: message.name,
+        subject: message.subject || `[Test] ${message.name}`,
+        emailBody: parts[0] || wordingContent,
+        whatsappBody: parts.slice(1).join("\n") || wordingContent,
+        channel: "both",
+      });
+      if (result.email?.delivered) {
+        toast.success("Test email sent!");
+        setAlertMessage("Test sent successfully via SMTP email!");
+      } else {
+        const msg =
+          result.email?.error ||
+          "Email SMTP not configured — add Gmail/SMTP details in Messaging → Setup.";
+        toast(msg);
+        setAlertMessage(msg);
+      }
+    } catch (err: any) {
+      const msg = err?.message || "Failed to send test";
+      toast.error(msg);
+      setAlertMessage(msg);
+    }
   };
 
-  // Send This To Someone - opens Send tab
+  // Send This To Someone - opens Send tab directly with this message selected
   const handleSendToSomeone = () => {
-    // Navigate to Send tab with this message pre-selected
-    // This would be handled by the parent component
-    setAlertMessage("Opening Send tab...");
-    setTimeout(() => setAlertMessage(null), 2000);
+    if (message && onSendMessage) {
+      onSendMessage(message.id);
+    }
   };
 
   if (!message) {
@@ -94,7 +197,7 @@ export const EditorTab: React.FC<EditorTabProps> = ({
             variant="primary"
             size="small"
             onClick={handleNewMessage}
-            disabled={loading}
+            disabled={loading || creating}
           >
             + New Message
           </Button>
@@ -120,12 +223,36 @@ export const EditorTab: React.FC<EditorTabProps> = ({
         </ProblemBanner>
       )}
 
-      <EditorMessageCard message={message} />
+      <EditorMessageCard
+        message={message}
+        onBack={onBack}
+        onRemove={handleRequestRemove}
+        onCopy={handleCopyCurrent}
+        onSend={onSendMessage ? () => onSendMessage(message.id) : undefined}
+        onSaveDetails={handleSaveDetails}
+        busy={busyMessageId === message.id || saving}
+      />
       <EditorWordingCard
-        messageRequired={true}
+        message={message}
+        messageRequired={message.class === "Required"}
         onSendTest={handleSendTest}
         onSendToSomeone={handleSendToSomeone}
         onWordingChange={setWordingContent}
+        onSaveWordings={handleSaveWordings}
+      />
+
+      <ConfirmModal
+        isOpen={showRemoveConfirm}
+        message={
+          message.sentCount && message.sentCount > 0
+            ? `Remove "${message.name}"? Past delivery history stays in Send Log, and this template will be removed from the list.`
+            : `Remove "${message.name}"? It has never been sent, so nothing is lost.`
+        }
+        confirmLabel="Remove"
+        cancelLabel="Cancel"
+        onConfirm={handleConfirmRemove}
+        onCancel={() => setShowRemoveConfirm(false)}
+        isDestructive
       />
 
       <ConfirmModal

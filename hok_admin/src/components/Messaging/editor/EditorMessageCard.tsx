@@ -11,69 +11,111 @@ import "./styles/EditorMessageCard.css";
 interface EditorMessageCardProps {
   message: Message;
   onBack: () => void;
+  onRemove?: () => void;
+  onCopy?: () => void;
+  onSend?: () => void;
+  onSaveDetails?: (updates: Partial<Message>) => void;
+  busy?: boolean;
 }
+
+const TRAVELS_DOC_OPTIONS = [
+  "Rental Agreement",
+  "GST Invoice",
+  "Cancellation Policy",
+  "Care card, rental",
+  "Care card, preloved",
+];
+
+const computeDefaultNotSendNote = (msg: Message): string => {
+  if (typeof msg.notSendNote === "string" && msg.notSendNote.trim()) {
+    return msg.notSendNote;
+  }
+  if (
+    msg.class === "Required" &&
+    (msg.name === "Verify Email" || msg.name === "Mobile OTP")
+  ) {
+    return "Always sends. The account cannot be used until this is acted on.";
+  }
+  if (msg.class === "Required") {
+    return "Always sends.";
+  }
+  return "Sent by hand, so nothing fires on its own.";
+};
+
+const computeDefaultWordGroups = (msg: Message): string[] => {
+  if (Array.isArray(msg.wordGroups) && msg.wordGroups.length > 0) {
+    return msg.wordGroups;
+  }
+  if (
+    msg.name === "Verify Email" ||
+    msg.name === "Mobile OTP" ||
+    msg.name === "Password Reset" ||
+    msg.name === "Password Changed" ||
+    msg.name === "Welcome" ||
+    msg.name === "Deletion Requested" ||
+    msg.name === "Deletion Completed" ||
+    msg.name === "Consent Receipt"
+  ) {
+    return ["GLOBAL", "CUSTOMER", "AUTH"];
+  }
+  if (
+    msg.name.includes("Order") ||
+    msg.name.includes("Dispatched") ||
+    msg.name.includes("Delivered")
+  ) {
+    return ["GLOBAL", "CUSTOMER", "ORDER", "ITEM"];
+  }
+  if (msg.name.includes("Deposit")) {
+    return ["GLOBAL", "CUSTOMER", "DEPOSIT"];
+  }
+  if (msg.name.includes("Return") || msg.name.includes("Overdue")) {
+    return ["GLOBAL", "CUSTOMER", "RENTAL"];
+  }
+  if (msg.audience === "Lister") {
+    return ["GLOBAL", "LISTER", "PAYOUT"];
+  }
+  if (msg.audience === "Designer") {
+    return ["GLOBAL", "ITEM", "ORDER"];
+  }
+  if (msg.audience === "You") {
+    return ["GLOBAL", "INTERNAL"];
+  }
+  return ["GLOBAL", "CUSTOMER"];
+};
 
 export const EditorMessageCard: React.FC<EditorMessageCardProps> = ({
   message,
   onBack,
+  onRemove,
+  onCopy,
+  onSend,
+  onSaveDetails,
+  busy = false,
 }) => {
   const [name, setName] = useState(message.name);
   const [trigger, setTrigger] = useState(message.trigger);
   const [audience, setAudience] = useState(message.audience);
   const [msgClass, setMsgClass] = useState(message.class);
-  const [notSendNote, setNotSendNote] = useState("");
-  const [wordGroups, setWordGroups] = useState<string[]>([
-    "GLOBAL",
-    "CUSTOMER",
-    "AUTH",
-  ]);
+  const [notSendNote, setNotSendNote] = useState(() =>
+    computeDefaultNotSendNote(message),
+  );
+  const [travelsWith, setTravelsWith] = useState<string[]>(() =>
+    Array.isArray(message.travelsWith) ? message.travelsWith : [],
+  );
+  const [docToAdd, setDocToAdd] = useState("");
+  const [wordGroups, setWordGroups] = useState<string[]>(() =>
+    computeDefaultWordGroups(message),
+  );
 
   useEffect(() => {
     setName(message.name);
     setTrigger(message.trigger);
     setAudience(message.audience);
     setMsgClass(message.class);
-
-    if (
-      message.class === "Required" &&
-      (message.name === "Verify Email" || message.name === "Mobile OTP")
-    ) {
-      setNotSendNote(
-        "Always sends. The account cannot be used until this is acted on.",
-      );
-    } else if (message.class === "Required") {
-      setNotSendNote("Always sends.");
-    } else {
-      setNotSendNote("Sent by hand, so nothing fires on its own.");
-    }
-
-    if (
-      message.name === "Verify Email" ||
-      message.name === "Mobile OTP" ||
-      message.name === "Password Reset" ||
-      message.name === "Password Changed" ||
-      message.name === "Welcome" ||
-      message.name === "Deletion Requested" ||
-      message.name === "Deletion Completed" ||
-      message.name === "Consent Receipt"
-    ) {
-      setWordGroups(["GLOBAL", "CUSTOMER", "AUTH"]);
-    } else if (
-      message.name.includes("Order") ||
-      message.name.includes("Dispatched") ||
-      message.name.includes("Delivered")
-    ) {
-      setWordGroups(["GLOBAL", "CUSTOMER", "ORDER", "ITEM"]);
-    } else if (message.name.includes("Deposit")) {
-      setWordGroups(["GLOBAL", "CUSTOMER", "DEPOSIT"]);
-    } else if (
-      message.name.includes("Return") ||
-      message.name.includes("Overdue")
-    ) {
-      setWordGroups(["GLOBAL", "CUSTOMER", "RENTAL"]);
-    } else {
-      setWordGroups(["GLOBAL", "CUSTOMER"]);
-    }
+    setNotSendNote(computeDefaultNotSendNote(message));
+    setTravelsWith(Array.isArray(message.travelsWith) ? message.travelsWith : []);
+    setDocToAdd("");
+    setWordGroups(computeDefaultWordGroups(message));
   }, [message]);
 
   const groupOptions = [
@@ -99,8 +141,37 @@ export const EditorMessageCard: React.FC<EditorMessageCardProps> = ({
     );
   };
 
-  // NEW — drives the read-only "Attachment" summary field
-  const attachmentSummary = "Nothing travels with this message.";
+  const handleAddTravelDoc = () => {
+    if (!docToAdd) return;
+    setTravelsWith((prev) =>
+      prev.includes(docToAdd) ? prev : [...prev, docToAdd],
+    );
+    setDocToAdd("");
+  };
+
+  const handleRemoveTravelDoc = (docName: string) => {
+    setTravelsWith((prev) => prev.filter((d) => d !== docName));
+  };
+
+  const savedNotSendNote = computeDefaultNotSendNote(message);
+  const savedTravelsWith = Array.isArray(message.travelsWith)
+    ? message.travelsWith
+    : [];
+  const savedWordGroups = computeDefaultWordGroups(message);
+
+  const attachmentSummary =
+    travelsWith.length > 0
+      ? travelsWith.join(", ")
+      : "Nothing travels with this message.";
+
+  const hasDetailChanges =
+    name !== message.name ||
+    trigger !== message.trigger ||
+    audience !== message.audience ||
+    msgClass !== message.class ||
+    notSendNote !== savedNotSendNote ||
+    JSON.stringify(travelsWith) !== JSON.stringify(savedTravelsWith) ||
+    JSON.stringify(wordGroups) !== JSON.stringify(savedWordGroups);
 
   return (
     <>
@@ -125,12 +196,56 @@ export const EditorMessageCard: React.FC<EditorMessageCardProps> = ({
             >
               {message.status}
             </Pill>
-            <Button variant="secondary" size="small">
-              Remove
-            </Button>
-            <Button variant="secondary" size="small">
-              Make a copy
-            </Button>
+            {onSend && (
+              <Button
+                variant="secondary"
+                size="small"
+                onClick={onSend}
+                disabled={busy}
+              >
+                Send this →
+              </Button>
+            )}
+            {onSaveDetails && (
+              <Button
+                variant="primary"
+                size="small"
+                onClick={() =>
+                  onSaveDetails({
+                    name: name.trim() || message.name,
+                    trigger,
+                    audience,
+                    class: msgClass,
+                    notSendNote,
+                    travelsWith,
+                    wordGroups,
+                  })
+                }
+                disabled={!hasDetailChanges || busy}
+              >
+                Save details
+              </Button>
+            )}
+            {onRemove && message.isYours && (
+              <Button
+                variant="secondary"
+                size="small"
+                onClick={onRemove}
+                disabled={busy}
+              >
+                Remove
+              </Button>
+            )}
+            {onCopy && (
+              <Button
+                variant="secondary"
+                size="small"
+                onClick={onCopy}
+                disabled={busy}
+              >
+                Make a copy
+              </Button>
+            )}
           </>
         }
       >
@@ -205,7 +320,37 @@ export const EditorMessageCard: React.FC<EditorMessageCardProps> = ({
         <div className="msg-travels-section">
           <label className="msg-field-label">TRAVELS WITH THIS MESSAGE</label>
           <div className="msg-travels-dashed-box">
-            Nothing. This message goes out on its own.
+            {travelsWith.length === 0 ? (
+              "Nothing. This message goes out on its own."
+            ) : (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+                {travelsWith.map((doc) => (
+                  <span
+                    key={doc}
+                    className="msg-word-group-checkbox is-checked"
+                    style={{ gap: "6px" }}
+                  >
+                    <span>{doc}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveTravelDoc(doc)}
+                      aria-label={`Remove ${doc}`}
+                      style={{
+                        border: "none",
+                        background: "transparent",
+                        cursor: "pointer",
+                        color: "inherit",
+                        fontWeight: 700,
+                        padding: 0,
+                        lineHeight: 1,
+                      }}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
           <div className="msg-field-help">
             Worked out from the rules in{" "}
@@ -216,15 +361,26 @@ export const EditorMessageCard: React.FC<EditorMessageCardProps> = ({
             it going with this message. Tax documents cannot be crossed off.
           </div>
           <div className="msg-travels-add-row">
-            <select className="msg-select msg-travels-select" defaultValue="">
-              <option value="" disabled>
-                Also attach...
-              </option>
-              <option value="agreement">Rental Agreement</option>
-              <option value="invoice">GST Invoice</option>
-              <option value="cancellation">Cancellation Policy</option>
+            <select
+              className="msg-select msg-travels-select"
+              value={docToAdd}
+              onChange={(e) => setDocToAdd(e.target.value)}
+            >
+              <option value="">Also attach...</option>
+              {TRAVELS_DOC_OPTIONS.filter(
+                (doc) => !travelsWith.includes(doc),
+              ).map((doc) => (
+                <option key={doc} value={doc}>
+                  {doc}
+                </option>
+              ))}
             </select>
-            <Button variant="secondary" size="small">
+            <Button
+              variant="secondary"
+              size="small"
+              onClick={handleAddTravelDoc}
+              disabled={!docToAdd}
+            >
               Add
             </Button>
           </div>

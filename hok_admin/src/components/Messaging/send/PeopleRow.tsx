@@ -41,6 +41,11 @@ export const PeopleRow: React.FC<PeopleRowProps> = ({
       <div className="msg-people-info">
         <div className="msg-people-name">{person.name}</div>
         <div className="msg-people-summary">{person.summary}</div>
+        {person.contact && person.contact !== person.summary && (
+          <div className="msg-people-summary" style={{ opacity: 0.8 }}>
+            {person.contact}
+          </div>
+        )}
       </div>
       {isUnavailable && person.unavailableReason && (
         <Pill status="grey" className="msg-people-unavailable-reason">
